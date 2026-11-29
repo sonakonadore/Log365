@@ -10,7 +10,8 @@ import {
   asDate,
   validDay,
   calendarDays,
-  onDay,
+  eventLabel,
+  occurrenceInRange,
   shift,
   defaults,
   defaultTheme,
@@ -389,7 +390,10 @@ export default function Home() {
         a.data.time.localeCompare(b.data.time) ||
         a.data.title.localeCompare(b.data.title, "ko"),
     );
-  const daily = events.filter((r) => onDay(r.data, day));
+  const daily = events.flatMap((r) => {
+    const range = occurrenceInRange(r.data, day, day);
+    return range ? [{ ...r, label: eventLabel(r.data, range.day) }] : [];
+  });
   const note = find("note-" + day)?.data;
   function goalSlots(period: string) {
     return Array.from({ length: period.length === 4 ? 12 : 7 }, (_, slot) => {
@@ -606,8 +610,8 @@ export default function Home() {
                     onClick={() => openEvent(r)}
                   >
                     <i style={{ backgroundColor: palette[r.data.color] }} />
-                    <span>{r.data.title}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
-                    <time>{r.data.time || "종일"}</time>
+                    <span>{r.label}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
+                    {!r.data.time && <small className="all-day-label">종일</small>}
                   </button>
                 ))}
               </div>

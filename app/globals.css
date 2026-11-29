@@ -418,13 +418,12 @@ aside .eyebrow {
 .agenda button > span {
   overflow-wrap: anywhere;
 }
-.agenda small,
-.agenda time {
+.agenda small {
   display: block;
   font-size: 0.76rem;
   color: var(--muted);
 }
-.agenda time {
+.agenda .all-day-label {
   margin-left: auto;
   white-space: nowrap;
 }

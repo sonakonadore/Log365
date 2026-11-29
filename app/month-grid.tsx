@@ -7,6 +7,7 @@ import {
   type PointerEvent,
 } from "react";
 import {
+  eventLabel,
   movedEvent,
   occurrenceInRange,
   palette,
@@ -301,6 +302,7 @@ export function MonthGrid({
               <span className="chips">
                 {entries.slice(0, 2).map((r) => {
                   const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
+                  const label = eventLabel(r.data, r.range.day);
                   return (
                     <span
                       className={multi ? "chip span-event" : "chip"}
@@ -308,12 +310,12 @@ export function MonthGrid({
                       data-chip={r.id}
                       title={
                         multi
-                          ? r.data.title +
+                          ? label +
                             " · " +
                             r.range.day +
                             " ~ " +
                             r.range.endDay
-                          : r.data.title
+                          : label
                       }
                       style={
                         multi
@@ -322,7 +324,7 @@ export function MonthGrid({
                       }
                     >
                       <i style={{ backgroundColor: palette[r.data.color] }} />
-                      <span>{r.data.title}</span>
+                      <span>{label}</span>
                     </span>
                   );
                 })}
