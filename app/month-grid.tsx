@@ -84,36 +84,29 @@ export function MonthGrid({
   const selectedCell = useRef<HTMLButtonElement>(null);
   const selectionFrame = useRef<HTMLSpanElement>(null);
   const previousDay = useRef("");
+  const selectedIndex = cells.indexOf(day);
   useLayoutEffect(() => {
     const cell = selectedCell.current;
     const frame = selectionFrame.current;
-    const container = grid.current;
-    if (!cell || !frame || !container) return;
-    const previous = container.querySelector<HTMLButtonElement>(
-      '[data-day="' + previousDay.current + '"]',
-    );
-    const nearby = previous && previousDay.current.slice(0, 7) === day.slice(0, 7)
-      && Math.abs(previous.offsetLeft - cell.offsetLeft) <= cell.offsetWidth + 1
-      && Math.abs(previous.offsetTop - cell.offsetTop) <= cell.offsetHeight + 1;
+    const last = previousDay.current;
     previousDay.current = day;
-    function place(animate: boolean) {
-      if (!cell || !frame) return;
-      frame.dataset.glide = String(animate);
-      frame.style.width = cell.offsetWidth + "px";
-      frame.style.height = cell.offsetHeight + "px";
-      frame.style.transform = `translate3d(${cell.offsetLeft}px, ${cell.offsetTop}px, 0)`;
-    }
-    place(Boolean(nearby));
-    // The initial ResizeObserver notification must not interrupt a glide.
-    let geometry = [cell.offsetLeft, cell.offsetTop, cell.offsetWidth, cell.offsetHeight].join(",");
-    const observer = new ResizeObserver(() => {
-      const next = [cell.offsetLeft, cell.offsetTop, cell.offsetWidth, cell.offsetHeight].join(",");
-      if (next !== geometry) place(false);
-      geometry = next;
-    });
-    observer.observe(container);
-    observer.observe(cell);
-    return () => observer.disconnect();
+    if (!cell || !frame || !last || last === day) return;
+
+    // The grid places the resting frame. Only its glide needs a translation.
+    const transform = getComputedStyle(frame).transform;
+    const offset = new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
+    frame.getAnimations().forEach(animation => animation.cancel());
+    if (last.slice(0, 7) !== day.slice(0, 7) ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const from = grid.current?.querySelector<HTMLButtonElement>(`[data-day="${last}"]`);
+    if (!from) return;
+    const x = from.offsetLeft - cell.offsetLeft;
+    const y = from.offsetTop - cell.offsetTop;
+    if (Math.abs(x) > cell.offsetWidth + 1 || Math.abs(y) > cell.offsetHeight + 1) return;
+    frame.animate(
+      [{ transform: `translate(${x + offset.m41}px, ${y + offset.m42}px)` }, { transform: "none" }],
+      { duration: 125, easing: "cubic-bezier(.16, .78, .24, 1)" },
+    );
   }, [day]);
   useEffect(() => () => clearTimeout(delayedSelect.current), [day]);
   useEffect(() => {
@@ -369,7 +362,17 @@ export function MonthGrid({
             </button>
           );
         })}
-        <span ref={selectionFrame} aria-hidden="true" className="selection-frame" />
+        {selectedIndex >= 0 && (
+          <span
+            ref={selectionFrame}
+            aria-hidden="true"
+            className="selection-frame"
+            style={{
+              gridColumn: `${selectedIndex % 7 + 1} / span 1`,
+              gridRow: `${Math.floor(selectedIndex / 7) + 1} / span 1`,
+            }}
+          />
+        )}
       </div>
       {error && !draft && <p role="alert">{error}</p>}
       {pendingMove && (
