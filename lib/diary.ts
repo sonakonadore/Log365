@@ -261,13 +261,19 @@ export function occurrenceInRange(
 export function onDay(event: DiaryEvent, day: string) {
   return occurrenceInRange(event, day, day) !== null;
 }
-export function eventLabel(event: DiaryEvent, occurrenceStart: string) {
-  const date = Number(occurrenceStart.slice(5, 7)) + "/" + Number(occurrenceStart.slice(8));
-  if (!event.time) return date + " " + event.title;
-  const [hours, minutes] = event.time.split(":");
-  const hour = Number(hours);
-  const time = (hour % 12 || 12) + (minutes === "00" ? "" : ":" + minutes) + (hour < 12 ? "am" : "pm");
-  return date + " " + time + " " + event.title;
+export function eventLabel(event: DiaryEvent, occurrenceStart?: string) {
+  const parts: string[] = [];
+  if (occurrenceStart) {
+    const [, month, day] = occurrenceStart.split("-");
+    parts.push(Number(month) + "/" + Number(day));
+  }
+  if (event.time) {
+    const [hours, minutes] = event.time.split(":");
+    const hour = Number(hours);
+    const clock = String(hour % 12 || 12) + (minutes === "00" ? "" : ":" + minutes);
+    parts.push(clock + (hour < 12 ? "am" : "pm"));
+  }
+  return [...parts, event.title].join(" ");
 }
 export function movedEvent(
   event: DiaryEvent,

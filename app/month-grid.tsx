@@ -302,7 +302,7 @@ export function MonthGrid({
               <span className="chips">
                 {entries.slice(0, 2).map((r) => {
                   const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
-                  const label = eventLabel(r.data, r.range.day);
+                  const label = eventLabel(r.data);
                   return (
                     <span
                       className={multi ? "chip span-event" : "chip"}
