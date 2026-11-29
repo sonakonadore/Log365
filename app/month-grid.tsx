@@ -1,6 +1,7 @@
 "use client";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -80,6 +81,40 @@ export function MonthGrid({
   const lastTap = useRef({ day: "", time: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const selectedCell = useRef<HTMLButtonElement>(null);
+  const selectionFrame = useRef<HTMLSpanElement>(null);
+  const previousDay = useRef("");
+  useLayoutEffect(() => {
+    const cell = selectedCell.current;
+    const frame = selectionFrame.current;
+    const container = grid.current;
+    if (!cell || !frame || !container) return;
+    const previous = container.querySelector<HTMLButtonElement>(
+      '[data-day="' + previousDay.current + '"]',
+    );
+    const nearby = previous && previousDay.current.slice(0, 7) === day.slice(0, 7)
+      && Math.abs(previous.offsetLeft - cell.offsetLeft) <= cell.offsetWidth + 1
+      && Math.abs(previous.offsetTop - cell.offsetTop) <= cell.offsetHeight + 1;
+    previousDay.current = day;
+    function place(animate: boolean) {
+      if (!cell || !frame) return;
+      frame.dataset.glide = String(animate);
+      frame.style.width = cell.offsetWidth + "px";
+      frame.style.height = cell.offsetHeight + "px";
+      frame.style.transform = `translate3d(${cell.offsetLeft}px, ${cell.offsetTop}px, 0)`;
+    }
+    place(Boolean(nearby));
+    // The initial ResizeObserver notification must not interrupt a glide.
+    let geometry = [cell.offsetLeft, cell.offsetTop, cell.offsetWidth, cell.offsetHeight].join(",");
+    const observer = new ResizeObserver(() => {
+      const next = [cell.offsetLeft, cell.offsetTop, cell.offsetWidth, cell.offsetHeight].join(",");
+      if (next !== geometry) place(false);
+      geometry = next;
+    });
+    observer.observe(container);
+    observer.observe(cell);
+    return () => observer.disconnect();
+  }, [day]);
   useEffect(() => () => clearTimeout(delayedSelect.current), [day]);
   useEffect(() => {
     if (pendingMove) moveDialog.current?.showModal();
@@ -243,6 +278,7 @@ export function MonthGrid({
           return (
             <button
               key={s}
+              ref={s === day ? selectedCell : undefined}
               data-day={s}
               tabIndex={s === day ? 0 : -1}
               aria-label={s + " 일정 " + entries.length + "개"}
@@ -333,6 +369,7 @@ export function MonthGrid({
             </button>
           );
         })}
+        <span ref={selectionFrame} aria-hidden="true" className="selection-frame" />
       </div>
       {error && !draft && <p role="alert">{error}</p>}
       {pendingMove && (

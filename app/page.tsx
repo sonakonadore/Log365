@@ -49,6 +49,26 @@ function monthShift(day: string, amount: number) {
   );
   return keyDate(target);
 }
+function DailyDate({ date }: { date: Date }) {
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const sheet = "/daily-dates/" + String(month).padStart(2, "0") + ".webp";
+  const [loaded, setLoaded] = useState("");
+  const ready = loaded === sheet;
+  const position = (-5 * ((day - 1) % 4)) + "em " + (-1.25 * Math.floor((day - 1) / 4)) + "em";
+
+  return (
+    <h2 className="dayhead">
+      <span className={ready ? "dayhead-label" : undefined}>{month}월 {day}일</span>
+      <img hidden alt="" key={sheet} src={sheet} onLoad={() => setLoaded(sheet)} />
+      {ready && <span aria-hidden="true" className="dayhead-art" style={{
+        maskImage: `url(${sheet})`, WebkitMaskImage: `url(${sheet})`,
+        maskPosition: position, WebkitMaskPosition: position,
+      }} />}
+    </h2>
+  );
+}
+
 function Help({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -586,9 +606,7 @@ export default function Home() {
             </section>
             <aside className="daily-panel glass-panel">
               <p className="eyebrow">DAILY LOG</p>
-              <h2 className="dayhead">
-                {date.getMonth() + 1}월 {date.getDate()}일
-              </h2>
+              <DailyDate date={date} />
               <p className="weekday">{weekday(date)}</p>
               <div className="sectionhead">
                 <h3 lang="en">Agenda</h3>
