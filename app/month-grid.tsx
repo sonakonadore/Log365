@@ -322,7 +322,7 @@ export function MonthGrid({
                       }
                     >
                       <i style={{ backgroundColor: palette[r.data.color] }} />
-                      <span>{r.google ? "Google · " : ""}{r.data.title}</span>
+                      <span>{r.data.title}</span>
                     </span>
                   );
                 })}

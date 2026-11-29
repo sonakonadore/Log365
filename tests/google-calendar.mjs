@@ -382,6 +382,14 @@ assert.equal(
   400,
 );
 assert.equal((await create(fields)).status, 409);
+// Existing Google events can have an ID starting with an underscore.
+const externalId = "_6oq36d1n";
+events.set(externalId, { ...events.get(restored.eventId), id: externalId });
+const external = (await val(req("owner", list))).find(e => e.eventId === externalId);
+assert(external);
+await val(change("delete", external));
+assert(!events.has(externalId));
+assert(events.has(restored.eventId));
 await val(change("delete", restored));
 assert.equal(events.size, 0);
 console.log(

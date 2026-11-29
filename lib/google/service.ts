@@ -326,8 +326,8 @@ async function run(
   }
   if (
     !["update", "delete"].includes(data.op) ||
-    !data.eventId ||
-    !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,1023}$/.test(data.eventId) ||
+    typeof data.eventId !== "string" ||
+    !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,1023}$/.test(data.eventId) ||
     (testing && !slots.includes(data.eventId))
   )
     throw new CalendarError(400, "변경할 수 없는 일정이에요.");
