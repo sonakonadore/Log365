@@ -605,9 +605,11 @@ export default function Home() {
               </div>
             </section>
             <aside className="daily-panel glass-panel">
-              <p className="eyebrow">DAILY LOG</p>
-              <DailyDate date={date} />
-              <p className="weekday">{weekday(date)}</p>
+              <header className="daily-heading">
+                <p className="eyebrow">DAILY LOG</p>
+                <DailyDate date={date} />
+                <p className="weekday">{weekday(date)}</p>
+              </header>
               <div className="sectionhead">
                 <h3 lang="en">Agenda</h3>
                 <button
