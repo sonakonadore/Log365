@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, between, eq, inArray, like, or, sql } from "drizzle-orm";
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { getDb } from "../../../db";
 import { records } from "../../../db/schema";
@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     );
   } else {
     selection = or(
+      between(records.id, "note-" + days[0], "note-" + days[days.length - 1]),
       inArray(records.period, [month!, month!.slice(0, 4), "settings"]),
       and(
         like(records.id, "event-%"),

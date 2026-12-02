@@ -43,6 +43,7 @@ type Draft = {
 type Props = {
   day: string;
   today: string;
+  month: string;
   cells: string[];
   events: DisplayEvent[];
   ready: boolean;
@@ -56,6 +57,7 @@ type Props = {
 export function MonthGrid({
   day,
   today,
+  month,
   cells,
   events,
   ready,
@@ -74,29 +76,26 @@ export function MonthGrid({
   const enter = useEnterToSubmit();
   const gesture = useRef<Gesture | null>(null),
     suppressClick = useRef(false);
-  const delayedSelect = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
   const touchInput = useRef(false);
   const lastTap = useRef({ day: "", time: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const selectedCell = useRef<HTMLButtonElement>(null);
   const selectionFrame = useRef<HTMLSpanElement>(null);
-  const previousDay = useRef("");
+  const previous = useRef({ day: "", month: "" });
   const selectedIndex = cells.indexOf(day);
   useLayoutEffect(() => {
     const cell = selectedCell.current;
     const frame = selectionFrame.current;
-    const last = previousDay.current;
-    previousDay.current = day;
+    const { day: last, month: lastMonth } = previous.current;
+    previous.current = { day, month };
     if (!cell || !frame || !last || last === day) return;
 
     // The grid places the resting frame. Only its glide needs a translation.
     const transform = getComputedStyle(frame).transform;
     const offset = new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
     frame.getAnimations().forEach(animation => animation.cancel());
-    if (last.slice(0, 7) !== day.slice(0, 7) ||
+    if (lastMonth !== month ||
         window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from = grid.current?.querySelector<HTMLButtonElement>(`[data-day="${last}"]`);
     if (!from) return;
@@ -107,8 +106,7 @@ export function MonthGrid({
       [{ transform: `translate(${x + offset.m41}px, ${y + offset.m42}px)` }, { transform: "none" }],
       { duration: 125, easing: "cubic-bezier(.16, .78, .24, 1)" },
     );
-  }, [day]);
-  useEffect(() => () => clearTimeout(delayedSelect.current), [day]);
+  }, [day, month]);
   useEffect(() => {
     if (pendingMove) moveDialog.current?.showModal();
   }, [pendingMove]);
@@ -120,7 +118,6 @@ export function MonthGrid({
   }, [draft]);
   function quick(start: string, end: string) {
     if (!ready || busy) return;
-    clearTimeout(delayedSelect.current);
     const [first, last] = [start, end].sort();
     if (onGoogleCreate) {
       onSelect(first);
@@ -218,7 +215,6 @@ export function MonthGrid({
     setPreview(null);
     if (!g.dragged && (!dest || dest === g.start)) return;
     suppressClick.current = true;
-    clearTimeout(delayedSelect.current);
     if (!dest || dest === g.start) return;
     if (!g.item) {
       quick(g.start, dest);
@@ -248,9 +244,6 @@ export function MonthGrid({
         ref={grid}
         className="grid"
         aria-label="날짜 선택"
-        onKeyDownCapture={(e) => {
-          if (e.key.startsWith("Arrow")) clearTimeout(delayedSelect.current);
-        }}
         onPointerMove={move}
         onPointerUp={finish}
         onPointerCancel={() => {
@@ -267,7 +260,7 @@ export function MonthGrid({
             const range = occurrenceInRange(r.data, s, s);
             return range ? [{ ...r, range }] : [];
           });
-          const outside = s.slice(0, 7) !== day.slice(0, 7);
+          const outside = s.slice(0, 7) !== month;
           return (
             <button
               key={s}
@@ -299,7 +292,6 @@ export function MonthGrid({
                   onEdit(item);
                   return;
                 }
-                clearTimeout(delayedSelect.current);
                 if (touchInput.current && e.detail) {
                   const now = performance.now();
                   if (
@@ -313,9 +305,7 @@ export function MonthGrid({
                   lastTap.current = { day: s, time: now };
                 }
                 e.currentTarget.focus({ preventScroll: true });
-                if (outside && e.detail)
-                  delayedSelect.current = setTimeout(() => onSelect(s), 400);
-                else onSelect(s);
+                onSelect(s);
               }}
               onDoubleClick={(e) => {
                 if (

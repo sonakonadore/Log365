@@ -38,12 +38,12 @@ const tabs = [
 ] as const;
 const weekday = (d: Date) => d.toLocaleDateString("ko-KR", { weekday: "long" });
 type EventEntry = Extract<Entry, { kind: "event" }>;
-function monthShift(day: string, amount: number) {
-  const d = asDate(day),
+function monthShift(day: string, amount: number, fromMonth = day.slice(0, 7)) {
+  const d = asDate(fromMonth + "-01"),
     target = new Date(d.getFullYear(), d.getMonth() + amount, 1, 12);
   target.setDate(
     Math.min(
-      d.getDate(),
+      Number(day.slice(-2)),
       new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate(),
     ),
   );
@@ -173,6 +173,7 @@ export default function Home() {
   const [savedTheme, setSavedTheme] = useState<Theme | null>(null);
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
   const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState("");
   const [day, setDay] = useState(""),
     [view, setView] = useState<(typeof tabs)[number]["view"]>("calendar");
   const [scope, setScope] = useState<"month" | "overview" | "year">("month"),
@@ -184,8 +185,8 @@ export default function Home() {
   const [help, setHelp] = useState(false),
     [filter, setFilter] = useState<number[]>([]),
     [deleteStart, setDeleteStart] = useState(false);
-  const month = day.slice(0, 7),
-    year = day.slice(0, 4),
+  const month = view === "calendar" ? calendarMonth : day.slice(0, 7),
+    year = month.slice(0, 4),
     period = scope === "year" ? year : month;
   const overview = view === "goals" && scope === "overview";
   const query = day ? (overview ? "goalYear=" + year : "month=" + month) : "";
@@ -216,7 +217,9 @@ export default function Home() {
       history.replaceState(history.state, "", clean);
     }
     const requested = params.get("day");
-    setDay(validDay(requested) ? requested : keyDate(new Date()));
+    const initial = validDay(requested) ? requested : keyDate(new Date());
+    setCalendarMonth(initial.slice(0, 7));
+    setDay(initial);
   }, []);
   const refresh = useCallback(async () => {
     if (!query) return;
@@ -306,6 +309,18 @@ export default function Home() {
         color: filter[0] ?? 0,
       });
   }
+  const cells = calendarMonth ? calendarDays(calendarMonth) : [];
+  function selectDay(s: string, focus = false) {
+    if (!cells.includes(s)) setCalendarMonth(s.slice(0, 7));
+    go(s, focus);
+  }
+  function jumpTo(s: string, focus = false) {
+    setCalendarMonth(s.slice(0, 7));
+    go(s, focus);
+  }
+  function turnCalendar(amount: number, focus = false) {
+    jumpTo(monthShift(day, amount, calendarMonth), focus);
+  }
   function go(s: string, focus = false) {
     if (s === day && focus) {
       document.querySelector<HTMLButtonElement>('[data-day="' + s + '"]')?.focus();
@@ -350,7 +365,7 @@ export default function Home() {
       if (!day) return;
       if (e.key.toLowerCase() === "t") {
         e.preventDefault();
-        go(keyDate(new Date()), true);
+        jumpTo(keyDate(new Date()), true);
         return;
       }
       if (view !== "todo" && e.key.toLowerCase() === "c") {
@@ -360,13 +375,13 @@ export default function Home() {
       }
       if (view === "calendar" && Object.hasOwn(dayOffsets, e.key) && !e.shiftKey) {
         e.preventDefault();
-        go(shift(target.dataset.day || day, dayOffsets[e.key]), true);
+        selectDay(shift(target.dataset.day || day, dayOffsets[e.key]), true);
         return;
       }
       if (target.dataset.day) {
         if (e.key === "PageUp" || e.key === "PageDown") {
           e.preventDefault();
-          go(monthShift(day, e.key === "PageUp" ? -1 : 1), true);
+          turnCalendar(e.key === "PageUp" ? -1 : 1, true);
         } else if (e.key === "Enter" && !e.repeat) {
           e.preventDefault();
           add();
@@ -401,7 +416,7 @@ export default function Home() {
     );
   const date = asDate(day),
     today = keyDate(new Date());
-  const cells = calendarDays(month);
+  const headingDate = view === "calendar" ? asDate(month + "-01") : date;
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
     .filter(r => !filter.length || filter.includes(r.data.color))
@@ -428,11 +443,12 @@ export default function Home() {
   }
   const slots = goalSlots(view === "calendar" ? month : period);
   function turn(amount: number) {
+    if (view === "calendar") return turnCalendar(amount);
     if (view === "todo") {
-      go(shift(day, amount));
+      jumpTo(shift(day, amount));
       return;
     }
-    go(
+    jumpTo(
       monthShift(
         day,
         view === "goals" && scope !== "month" ? 12 * amount : amount,
@@ -505,7 +521,7 @@ export default function Home() {
                   })
                 : view === "goals" && scope !== "month"
                   ? year
-                  : date.toLocaleDateString("en-US", { month: "long" })}
+                  : headingDate.toLocaleDateString("en-US", { month: "long" })}
               <em>.</em>
             </h1>
           </div>
@@ -540,7 +556,7 @@ export default function Home() {
                 <path d="M2.6 0H0L4.4 5 0 10H2.6L7 5Z" />
               </svg>
             </button>
-            <button className="plain today-link" onClick={() => go(today)}>
+            <button className="plain today-link" onClick={() => jumpTo(today)}>
               오늘
             </button>
           </div>
@@ -564,11 +580,12 @@ export default function Home() {
                 <MonthGrid
                   day={day}
                   today={today}
+                  month={calendarMonth}
                   cells={cells}
                   events={events}
                   ready={ready && google.readyToCreate}
                   color={filter[0] ?? 0}
-                  onSelect={go}
+                  onSelect={selectDay}
                   onEdit={openEvent}
                   onGoogleCreate={google.state.calendarId ? openGoogle : undefined}
                   onChanged={refresh}
