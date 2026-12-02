@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   displayEvent,
+  googleColors,
   type EventFields,
   type GoogleEvent,
 } from "../lib/google/events";
@@ -260,6 +261,7 @@ export function GoogleEditor({
     const text = (key: string) => String(data.get(key) ?? "");
     return {
       title: text("title"),
+      colorId: fields.colorId,
       day: text("day"),
       endDay: text("endDay"),
       allDay: data.has("allDay"),
@@ -407,6 +409,20 @@ export function GoogleEditor({
                 <small>서울 시간</small>
               </>
             )}
+            <div className="fieldname">색상</div>
+            <div className="colorchoices" role="group" aria-label="Google 일정 색상">
+              <button type="button" aria-label="캘린더 기본 색상" aria-pressed={!fields.colorId}
+                onClick={() => change("colorId", null)} style={{ padding: 0 }}>
+                기본
+              </button>
+              {googleColors.map((color, i) => (
+                <button type="button" key={color.id} aria-label={`색상 ${i + 1} 선택`}
+                  aria-pressed={fields.colorId === color.id}
+                  onClick={() => change("colorId", color.id)}>
+                  <i style={{ backgroundColor: color.hex }} />
+                </button>
+              ))}
+            </div>
           </fieldset>
         )}
         {event?.readOnly && <p>읽기 전용 일정이에요.</p>}

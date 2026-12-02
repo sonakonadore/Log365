@@ -1,5 +1,6 @@
 import {
   calendarDays,
+  palette,
   shift,
   validDay,
   validMonth,
@@ -7,7 +8,25 @@ import {
 } from "../diary.ts";
 
 export const zone = "Asia/Seoul";
+// Google event color IDs, paired with the nearest Log365 filter.
+export const googleColors = [
+  { id: "11", hex: "#d50000", filter: 0 },
+  { id: "6", hex: "#f4511e", filter: 1 },
+  { id: "5", hex: "#f6bf26", filter: 2 },
+  { id: "10", hex: "#0b8043", filter: 4 },
+  { id: "2", hex: "#33b679", filter: 5 },
+  { id: "7", hex: "#039be5", filter: 6 },
+  { id: "9", hex: "#3f51b5", filter: 7 },
+  { id: "1", hex: "#7986cb", filter: 8 },
+  { id: "3", hex: "#8e24aa", filter: 9 },
+  { id: "4", hex: "#e67c73", filter: 10 },
+  { id: "8", hex: "#616161", filter: 11 },
+] as const;
+export function googleColor(colorId?: string | null) {
+  return googleColors.find(color => color.id === colorId);
+}
 export type EventFields = {
+  colorId?: string | null;
   title: string;
   allDay: boolean;
   day: string;
@@ -27,6 +46,7 @@ export type WireEvent = {
   id: string;
   etag: string;
   summary?: string;
+  colorId?: string;
   status?: string;
   start: Boundary;
   end: Boundary;
@@ -75,6 +95,8 @@ export function validateFields(fields: EventFields) {
     fields.endDay < fields.day
   )
     throw new CalendarError(400, "제목과 날짜를 확인해 주세요.");
+  if (fields.colorId != null && !googleColor(fields.colorId))
+    throw new CalendarError(400, "Google 일정 색상을 확인해 주세요.");
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (
     !fields.allDay &&
@@ -108,6 +130,7 @@ export function projectEvent(calendarId: string, raw: WireEvent): GoogleEvent {
   const allDay = Boolean(raw.start.date);
   return {
     calendarId,
+    colorId: googleColor(raw.colorId)?.id,
     eventId: raw.id,
     etag: raw.etag,
     title: raw.summary || "(제목 없음)",
@@ -144,9 +167,12 @@ export function displayEvent(event: GoogleEvent): DisplayEvent {
       endDay: last,
       title: event.title,
       time: event.start,
-      color: 7,
+      color: googleColor(event.colorId)?.filter ?? 7,
     },
   };
+}
+export function eventAccent(event: DisplayEvent) {
+  return googleColor(event.google?.colorId)?.hex ?? palette[event.data.color];
 }
 export function eventBody(f: EventFields, original?: GoogleEvent) {
   validateFields(f);
@@ -155,7 +181,7 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
     dateTime?: string | null;
     timeZone?: string | null;
   };
-  const body: { summary?: string; start?: WriteBoundary; end?: WriteBoundary } =
+  const body: { colorId?: string | null; summary?: string; start?: WriteBoundary; end?: WriteBoundary } =
     {};
   function boundary(day: string, time: string): WriteBoundary {
     const changingType = original && original.allDay !== f.allDay;
@@ -170,6 +196,9 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
       ...(changingType ? { date: null } : {}),
     };
   }
+  // Omitted fields from older clients preserve the existing Google color.
+  if (f.colorId !== undefined && f.colorId !== (original?.colorId ?? null))
+    body.colorId = f.colorId;
   if (!original || f.title !== original.title) body.summary = f.title.trim();
   if (
     !original ||

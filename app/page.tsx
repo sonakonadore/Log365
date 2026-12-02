@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { GoogleContext, GoogleEditor, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
-import { connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
+import { eventAccent, googleColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { Editor } from "./editor";
+import { CalendarViews } from "./calendar-views";
 import { MonthGrid } from "./month-grid";
 import { TodoDay } from "./todo-day";
 import {
@@ -30,7 +31,6 @@ const dayOffsets: Record<string, number> = {
   ArrowUp: -7,
   ArrowDown: 7,
 };
-const weekdays = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const tabs = [
   { view: "calendar", label: "calendar", key: "1" },
   { view: "goals", label: "goals", key: "2" },
@@ -412,7 +412,7 @@ export default function Home() {
     );
   const daily = events.flatMap((r) => {
     const range = occurrenceInRange(r.data, day, day);
-    return range ? [{ ...r, label: eventLabel(r.data, range.day) }] : [];
+    return range ? [{ ...r, label: eventLabel(r.data), occurrenceDay: range.day }] : [];
   });
   const note = find("note-" + day)?.data;
   function goalSlots(period: string) {
@@ -560,23 +560,20 @@ export default function Home() {
         {view === "calendar" && (
           <div className="spread">
             <section className="calendar-panel glass-panel" aria-label="월간 달력">
-              <div className="week" lang="en">
-                {weekdays.map((w) => (
-                  <span key={w}>{w}</span>
-                ))}
-              </div>
-              <MonthGrid
-                day={day}
-                today={today}
-                cells={cells}
-                events={events}
-                ready={ready && google.readyToCreate}
-                color={filter[0] ?? 0}
-                onSelect={go}
-                onEdit={openEvent}
-                onGoogleCreate={google.state.calendarId ? openGoogle : undefined}
-                onChanged={refresh}
-              />
+              <CalendarViews day={day}>
+                <MonthGrid
+                  day={day}
+                  today={today}
+                  cells={cells}
+                  events={events}
+                  ready={ready && google.readyToCreate}
+                  color={filter[0] ?? 0}
+                  onSelect={go}
+                  onEdit={openEvent}
+                  onGoogleCreate={google.state.calendarId ? openGoogle : undefined}
+                  onChanged={refresh}
+                />
+              </CalendarViews>
               <div className="filters">
                 <div className="sectionhead">
                   <h3>색상 필터</h3>
@@ -629,8 +626,8 @@ export default function Home() {
                     data-event={r.id}
                     onClick={() => openEvent(r)}
                   >
-                    <i style={{ backgroundColor: palette[r.data.color] }} />
-                    <span>{r.label}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
+                    <i style={{ backgroundColor: eventAccent(r) }} />
+                    <span><span className="agenda-date">{Number(r.occurrenceDay.slice(5, 7))}/{Number(r.occurrenceDay.slice(8))} </span>{r.label}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
                     {!r.data.time && <small className="all-day-label">종일</small>}
                   </button>
                 ))}
@@ -799,7 +796,7 @@ export default function Home() {
       )}
       {googleDraft && <GoogleEditor draft={googleDraft} close={()=>setGoogleDraft(null)} local={fields=>{
         setGoogleDraft(null);
-        edit("event-"+crypto.randomUUID(),{kind:"event",title:fields.title,day:fields.day,endDay:fields.endDay,time:fields.allDay?"":fields.start,color:filter[0]??0});
+        edit("event-"+crypto.randomUUID(),{kind:"event",title:fields.title,day:fields.day,endDay:fields.endDay,time:fields.allDay?"":fields.start,color:googleColor(fields.colorId)?.filter ?? filter[0] ?? 0});
       }} />}
       {help && <Help close={() => setHelp(false)} />}
     </GoogleContext.Provider>

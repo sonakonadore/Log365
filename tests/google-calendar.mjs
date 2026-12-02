@@ -281,7 +281,9 @@ const fields = {
 };
 const create = (draft, requestId = "c".repeat(32)) =>
   req("owner", "create", { ...target, draft, requestId });
-const timed = await val(create(fields));
+const timed = await val(create({ ...fields, colorId: "5" }));
+assert.equal(timed.colorId, "5");
+assert.equal(displayEvent(timed).data.color, 2);
 assert.equal(events.size, 1);
 assert.equal(displayEvent(timed).data.endDay, "2026-12-31");
 assert.equal((await create(fields)).status, 409);
@@ -387,7 +389,15 @@ const externalId = "_6oq36d1n";
 events.set(externalId, { ...events.get(restored.eventId), id: externalId });
 const external = (await val(req("owner", list))).find(e => e.eventId === externalId);
 assert(external);
-await val(change("delete", external));
+assert.equal((await change("update", external, { ...fields, colorId: "55" })).status, 400);
+const colored = await val(change("update", external, { ...fields, colorId: "3" }));
+assert.equal(events.get(externalId).colorId, "3");
+assert.equal((await val(req("owner", list))).find(e => e.eventId === externalId).colorId, "3");
+const renamed = await val(change("update", colored, { ...fields, title: "Renamed" }));
+assert.equal(renamed.colorId, "3");
+const cleared = await val(change("update", renamed, { ...fields, colorId: null }));
+assert.equal(cleared.colorId, undefined);
+await val(change("delete", cleared));
 assert(!events.has(externalId));
 assert(events.has(restored.eventId));
 await val(change("delete", restored));

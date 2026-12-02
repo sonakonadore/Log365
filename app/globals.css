@@ -410,7 +410,7 @@ aside .eyebrow {
   margin: 0.3rem 0 0.8rem;
 }
 .dayhead {
-  font-size: clamp(2rem, 2.7vw, 3rem);
+  font-size: 1.45rem;
   letter-spacing: -0.065em;
 }
 .dayhead-art { display: none; }
@@ -684,9 +684,6 @@ kbd {
   }
   .daily-heading {
     margin-top: 0.75rem;
-  }
-  .daily-heading .dayhead {
-    font-size: 1.45rem;
   }
 
   .top {
@@ -1103,3 +1100,74 @@ dialog .colorchoices button i {
 .privacy-page h2 { margin: 2rem 0 .5rem; font-size: 1.12rem; }
 .privacy-page p { margin: .5rem 0; overflow-wrap: anywhere; }
 .privacy-page a { color: inherit; text-underline-offset: .18em; }
+
+.view-toolbar, .chip[data-extra] {
+  display: none;
+}
+@media (min-width: 791px) {
+  .spread { grid-template-columns: minmax(0, 1fr) clamp(195px, 20%, 255px); }
+  .daily-panel { padding-inline: var(--panel-inset); }
+  .agenda-date { display: none; }
+}
+@media (max-width: 500px) {
+  .view-toolbar {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 42px;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .view-switch {
+    display: flex;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--wash);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .view-switch button {
+    position: relative;
+    min-width: 36px;
+    min-height: 0;
+    padding: 3px 7px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    font-size: 0.66rem;
+    line-height: 1.25;
+  }
+  .view-switch button::after { content: ""; position: absolute; inset: -10px 0; }
+  .view-switch button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  [data-mode="schedule"] .week-viewport {
+    --week-height: clamp(91px, 14svh, 126px);
+    max-height: calc(3 * var(--week-height));
+    overflow-y: auto;
+  }
+  [data-mode="schedule"] .grid button { min-height: var(--week-height); }
+  [data-mode="schedule"] .chips {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding: 2px 0;
+  }
+  [data-mode="schedule"] .chip {
+    display: flex;
+    gap: 2px;
+    align-items: stretch;
+    padding: 2px;
+    background-color: var(--wash);
+    line-height: 1.22;
+    font-size: clamp(10px, 2.8vw, 12px);
+  }
+  [data-mode="schedule"] .chip i { flex: 0 0 2px; height: auto; border-radius: 1px; }
+  [data-mode="schedule"] .chip-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-mode="schedule"] .chip time { display: block; font-size: 0.83em; color: var(--muted); }
+  [data-mode="schedule"] .chips > small { display: none; }
+}

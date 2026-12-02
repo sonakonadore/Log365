@@ -22,7 +22,7 @@ import {
 
 const root = "https://www.googleapis.com/calendar/v3";
 const eventFields =
-  "id,etag,summary,status,start,end,endTimeUnspecified,recurrence,recurringEventId,attendees(responseStatus),attendeesOmitted,organizer(self),locked,eventType,extendedProperties/private";
+  "id,etag,summary,colorId,status,start,end,endTimeUnspecified,recurrence,recurringEventId,attendees(responseStatus),attendeesOmitted,organizer(self),locked,eventType,extendedProperties/private";
 const headers = {
   "Cache-Control": "private, no-store",
   "Referrer-Policy": "no-referrer",

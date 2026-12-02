@@ -9,14 +9,14 @@ import {
 } from "react";
 import {
   eventLabel,
+  eventTime,
   movedEvent,
   occurrenceInRange,
-  palette,
   type EventItem,
   type Recurrence,
   type Reminder,
 } from "../lib/diary";
-import type { DisplayEvent } from "../lib/google/events";
+import { eventAccent, type DisplayEvent } from "../lib/google/events";
 import { EventColors, saveRecord, useEnterToSubmit } from "./editor";
 import { ReminderField } from "./reminder-fields";
 import { RepeatFields } from "./repeat-fields";
@@ -329,12 +329,13 @@ export function MonthGrid({
             >
               <span className="num">{Number(s.slice(-2))}</span>
               <span className="chips">
-                {entries.slice(0, 2).map((r) => {
+                {entries.map((r, index) => {
                   const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
                   const label = eventLabel(r.data);
                   return (
                     <span
                       className={multi ? "chip span-event" : "chip"}
+                      data-extra={index >= 2 || undefined}
                       key={r.id}
                       data-chip={r.id}
                       title={
@@ -348,12 +349,12 @@ export function MonthGrid({
                       }
                       style={
                         multi
-                          ? { backgroundColor: palette[r.data.color] + "45" }
+                          ? { backgroundColor: eventAccent(r) + "45" }
                           : undefined
                       }
                     >
-                      <i style={{ backgroundColor: palette[r.data.color] }} />
-                      <span>{label}</span>
+                      <i style={{ backgroundColor: eventAccent(r) }} />
+                      <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
                     </span>
                   );
                 })}
