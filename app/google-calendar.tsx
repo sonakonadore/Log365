@@ -236,6 +236,7 @@ export function GoogleEditor({
   const ref = useRef<HTMLDialogElement>(null),
     requestId = useRef(crypto.randomUUID().replaceAll("-", ""));
   const event = draft.event;
+  const canDelete = !!event && !event.readOnly && !event.deleteRestricted;
   const [fields, setFields] = useState<EventFields>(
     event ?? {
       title: state.testing ? "Log365 연동 테스트" : "",
@@ -248,7 +249,7 @@ export function GoogleEditor({
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [deleting, setDeleting] = useState(!!draft.deleting && !event?.readOnly);
+    [deleting, setDeleting] = useState(!!draft.deleting && canDelete);
   const pending = useRef(false);
   useEffect(() => {
     ref.current?.showModal();
@@ -425,7 +426,8 @@ export function GoogleEditor({
             </div>
           </fieldset>
         )}
-        {event?.readOnly && <p>읽기 전용 일정이에요.</p>}
+        {event?.readOnly && <p>이 일정은 Log365에서 읽기 전용이에요.</p>}
+        {event?.recurringInstance && !event.readOnly && <p className="muted">반복 일정 중 이 회차만 수정돼요.</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
           {!event && (
@@ -439,7 +441,7 @@ export function GoogleEditor({
               Log365에 쓰기
             </button>
           )}
-          {event && !event.readOnly && !deleting && (
+          {canDelete && !deleting && (
             <button
               type="button"
               disabled={busy}

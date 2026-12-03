@@ -22,7 +22,7 @@ import {
 
 const root = "https://www.googleapis.com/calendar/v3";
 const eventFields =
-  "id,etag,summary,colorId,status,start,end,endTimeUnspecified,recurrence,recurringEventId,attendees(responseStatus),attendeesOmitted,organizer(self),locked,eventType,extendedProperties/private";
+  "id,etag,summary,colorId,status,start,end,endTimeUnspecified,recurrence,recurringEventId,attendees(responseStatus),attendeesOmitted,organizer(self),guestsCanModify,locked,eventType,extendedProperties/private";
 const headers = {
   "Cache-Control": "private, no-store",
   "Referrer-Policy": "no-referrer",
@@ -352,6 +352,8 @@ async function run(
     );
   await selected(e, owner, link, id);
   if (data.op === "delete") {
+    if (current.deleteRestricted)
+      throw new CalendarError(403, "이 일정은 Google Calendar에서 삭제해 주세요.");
     await call(
       eventPath,
       { sendUpdates: "none" },
@@ -366,7 +368,7 @@ async function run(
   if (!Object.keys(patch).length) return json(current);
   const updated = await call<WireEvent>(
     eventPath,
-    { sendUpdates: "none", fields: eventFields },
+    { sendUpdates: "none", conferenceDataVersion: "1", supportsAttachments: "true", fields: eventFields },
     "PATCH",
     patch,
     current.etag,

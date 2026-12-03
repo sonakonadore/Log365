@@ -157,6 +157,9 @@ async function google(url, init) {
   const patch = JSON.parse(init.body);
   assert(!("attendees" in patch));
   assert(!("conferenceData" in patch));
+  assert(!("recurrence" in patch));
+  assert(!("organizer" in patch));
+  assert.equal(u.searchParams.get("conferenceDataVersion"), "1");
   for (const k of ["start", "end"])
     if (patch[k]) {
       const merged = { ...e[k], ...patch[k] };
@@ -339,10 +342,11 @@ failPatch = false;
 const raw = events.get(current.eventId);
 for (const [key, value] of [
   ["attendees", [{ email: "someone@example.test" }]],
-  ["recurringEventId", "series"],
   ["recurrence", ["RRULE:FREQ=WEEKLY"]],
   ["attendeesOmitted", true],
   ["locked", true],
+  ["organizer", { self: false }],
+  ["eventType", "fromGmail"],
 ]) {
   raw[key] = value;
   assert(projectEvent(calendarId, raw).readOnly);
@@ -400,6 +404,36 @@ assert.equal(cleared.colorId, undefined);
 await val(change("delete", cleared));
 assert(!events.has(externalId));
 assert(events.has(restored.eventId));
+// Existing events are addressed by their original Google ID, including repeat exceptions.
+const fixture = events.get(restored.eventId);
+const series = { ...fixture, id: "series", recurrence: ["RRULE:FREQ=WEEKLY"] };
+events.set(series.id, series);
+for (const [eventId, metadata] of [
+  ["series_20261231T143000Z", { recurringEventId: series.id }],
+  ["own-invitation", { organizer: { self: true }, attendees: [{ responseStatus: "accepted" }] }],
+  ["editable-invitation", { organizer: { self: false }, guestsCanModify: true, attendeesOmitted: true }],
+  ["no-end", { endTimeUnspecified: true, end: fixture.start }],
+]) {
+  const rawExternal = { ...fixture, ...metadata, id: eventId };
+  events.set(eventId, rawExternal);
+  const displayed = (await val(req("owner", list))).find(e => e.eventId === eventId);
+  assert.equal(displayed.readOnly, false);
+  assert.equal(displayed.recurringInstance, metadata.recurringEventId ? true : undefined);
+  assert.equal(displayed.deleteRestricted, true);
+  const edited = await val(change("update", displayed, { ...displayed, title: "Edited in Log365" }));
+  assert.equal(edited.eventId, eventId);
+  assert.equal(rawExternal.summary, "Edited in Log365");
+  for (const [key, value] of Object.entries(metadata)) assert.deepEqual(rawExternal[key], value);
+  assert.equal((await change("delete", edited)).status, 403);
+  if (eventId === "no-end") {
+    await val(change("update", edited, { ...edited, endDay: fixture.end.dateTime.slice(0, 10), end: "23:45" }));
+    assert.equal(rawExternal.endTimeUnspecified, false);
+  }
+  events.delete(eventId);
+}
+assert.deepEqual(series.recurrence, ["RRULE:FREQ=WEEKLY"]);
+assert.equal(series.summary, fixture.summary);
+events.delete(series.id);
 await val(change("delete", restored));
 assert.equal(events.size, 0);
 console.log(

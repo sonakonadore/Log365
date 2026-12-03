@@ -39,6 +39,9 @@ export type GoogleEvent = EventFields & {
   eventId: string;
   etag: string;
   readOnly: boolean;
+  deleteRestricted?: true;
+  recurringInstance?: true;
+  endTimeUnspecified?: true;
 };
 export type DisplayEvent = EventItem & { google?: GoogleEvent };
 type Boundary = { date?: string; dateTime?: string; timeZone?: string };
@@ -55,6 +58,7 @@ export type WireEvent = {
   attendees?: unknown[];
   attendeesOmitted?: boolean;
   organizer?: { self?: boolean };
+  guestsCanModify?: boolean;
   locked?: boolean;
   endTimeUnspecified?: boolean;
   eventType?: string;
@@ -83,7 +87,7 @@ export const connectionMessages = {
   failed: "Google 연결을 완료하지 못했어요. 설정에서 다시 시도해 주세요.",
 } as const;
 export type ConnectionResult = keyof typeof connectionMessages;
-export function validateFields(fields: EventFields) {
+function validateFields(fields: EventFields, original?: GoogleEvent) {
   if (
     !fields ||
     typeof fields.title !== "string" ||
@@ -97,6 +101,10 @@ export function validateFields(fields: EventFields) {
     throw new CalendarError(400, "제목과 날짜를 확인해 주세요.");
   if (fields.colorId != null && !googleColor(fields.colorId))
     throw new CalendarError(400, "Google 일정 색상을 확인해 주세요.");
+  const keepExistingTimes =
+    original && !original.allDay &&
+    fields.day === original.day && fields.endDay === original.endDay &&
+    fields.start === original.start && fields.end === original.end;
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (
     !fields.allDay &&
@@ -104,7 +112,7 @@ export function validateFields(fields: EventFields) {
       typeof fields.end !== "string" ||
       !clock.test(fields.start) ||
       !clock.test(fields.end) ||
-      fields.day + fields.start >= fields.endDay + fields.end)
+      (!keepExistingTimes && fields.day + fields.start >= fields.endDay + fields.end))
   )
     throw new CalendarError(400, "종료 시각은 시작 시각보다 늦어야 해요.");
 }
@@ -128,6 +136,9 @@ export function projectEvent(calendarId: string, raw: WireEvent): GoogleEvent {
   const [day, start] = local(raw.start),
     [until, end] = local(raw.end);
   const allDay = Boolean(raw.start.date);
+  const hasGuests = Boolean(raw.attendees?.length || raw.attendeesOmitted);
+  const canEditDetails = raw.organizer?.self === true || raw.guestsCanModify === true ||
+    (!raw.organizer && !hasGuests);
   return {
     calendarId,
     colorId: googleColor(raw.colorId)?.id,
@@ -139,15 +150,15 @@ export function projectEvent(calendarId: string, raw: WireEvent): GoogleEvent {
     allDay,
     end,
     endDay: allDay ? shift(until, -1) : until,
+    recurringInstance: raw.recurringEventId ? true : undefined,
+    endTimeUnspecified: raw.endTimeUnspecified ? true : undefined,
+    deleteRestricted: hasGuests || raw.recurringEventId || raw.endTimeUnspecified ||
+      (raw.organizer && raw.organizer.self !== true) ? true : undefined,
     readOnly: Boolean(
-      raw.recurringEventId ||
-        raw.recurrence?.length ||
-        raw.attendees?.length ||
-        raw.attendeesOmitted ||
+      raw.recurrence?.length ||
         raw.locked ||
-        raw.endTimeUnspecified ||
         !raw.etag ||
-        (raw.organizer && raw.organizer.self !== true) ||
+        !canEditDetails ||
         (raw.eventType && raw.eventType !== "default"),
     ),
   };
@@ -175,14 +186,19 @@ export function eventAccent(event: DisplayEvent) {
   return googleColor(event.google?.colorId)?.hex ?? palette[event.data.color];
 }
 export function eventBody(f: EventFields, original?: GoogleEvent) {
-  validateFields(f);
+  validateFields(f, original);
   type WriteBoundary = {
     date?: string | null;
     dateTime?: string | null;
     timeZone?: string | null;
   };
-  const body: { colorId?: string | null; summary?: string; start?: WriteBoundary; end?: WriteBoundary } =
-    {};
+  const body: {
+    colorId?: string | null;
+    summary?: string;
+    start?: WriteBoundary;
+    end?: WriteBoundary;
+    endTimeUnspecified?: false;
+  } = {};
   function boundary(day: string, time: string): WriteBoundary {
     const changingType = original && original.allDay !== f.allDay;
     if (f.allDay)
@@ -212,8 +228,10 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
     f.allDay !== original.allDay ||
     f.endDay !== original.endDay ||
     f.end !== original.end
-  )
+  ) {
     body.end = boundary(f.allDay ? shift(f.endDay, 1) : f.endDay, f.end);
+    if (original?.endTimeUnspecified) body.endTimeUnspecified = false;
+  }
   return body;
 }
 export function windowFor(month: string) {
