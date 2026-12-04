@@ -98,6 +98,10 @@ assert.equal((await request("b", "", { id, op: "vote", revision: proposal.revisi
 await apply("b", id, "vote", { accept: true });
 const titles = async (owner, calendar = id) => (await value(request(owner, events(calendar)))).map(e => e.data.title).sort();
 assert.deepEqual(await titles("c"), ["빨간 일정", "연결된 일정", "파란 일정"]);
+const sharedGoogle = (await value(request("c", events(id)))).find(event => event.source === "Google");
+assert.match(sharedGoogle.key, /^[a-f0-9]{64}$/);
+assert(!JSON.stringify(sharedGoogle).includes('"fixture"'));
+assert.equal(sharedGoogle.key, (await value(request("b", events(id)))).find(event => event.source === "Google").key);
 assert.equal((await request("d", events(id))).status, 404);
 assert.equal((await state("d")).groups.length, 0);
 await apply("a", id, "rule", { rule: { scope: "colors", colors: [7] } });

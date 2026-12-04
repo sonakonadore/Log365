@@ -1,6 +1,6 @@
 import { calendarDays, occurrenceInRange, palette, validMonth, type DiaryEvent } from "../diary.ts";
 import { displayEvent, type GoogleEvent } from "../google/events.ts";
-import { getLink, configured, type CalendarEnv } from "../google/auth.ts";
+import { getLink, configured, digest, hex, type CalendarEnv } from "../google/auth.ts";
 import { calendarRequest } from "../google/service.ts";
 import { noSharing, type Group, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
 
@@ -210,10 +210,15 @@ export async function shareRequest(
         if (rule.scope === "none") return [];
         const entries = await liveEvents(db, member, month, loadGoogle);
         const [hidden, by] = await Promise.all([privateEvents(member), profileBy("owner", member)]);
-        return entries.filter(entry => !hidden.has(entry.key) && (
+        const visible = entries.filter(entry => !hidden.has(entry.key) && (
           rule.scope === "all" || (rule.scope === "colors" && rule.colors.includes(entry.data.color)) ||
           (rule.scope === "manual" && rule.events.includes(entry.key))
-        )).map(({ key, ...entry }) => ({ ...entry, key: JSON.stringify([by!.code, key]), name: by!.name }));
+        ));
+        return Promise.all(visible.map(async ({ key, ...entry }) => ({
+          ...entry,
+          key: hex(await digest(JSON.stringify([row.id, by!.code, key]))),
+          name: by!.name,
+        })));
       }));
       if ((await getGroup(row.id))?.revision !== row.revision) throw conflict();
       return reply(shared.flat());
