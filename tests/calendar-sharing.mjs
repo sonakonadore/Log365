@@ -56,6 +56,8 @@ const apply = async (owner, id, op, options) => {
 const link = async (from, to) => {
   await act(from, { op: "friend-request", code: codes[to].toLowerCase() });
   assert.equal((await state(to)).incoming[0].code, codes[from]);
+  await act(from, { op: "friend-request", code: codes[to] });
+  assert.equal((await request(to, "", { op: "friend-request", code: codes[from] })).status, 409);
   assert.equal((await request(from, "", { op: "friend-reply", code: codes[to], accept: true })).status, 409);
   await act(to, { op: "friend-reply", code: codes[from], accept: true });
 };

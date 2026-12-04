@@ -7,8 +7,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
 const localUserId = "local_seedy";
-const localEmail = "seedy@sites.test";
-const localFullName = "Seedy";
+const localEmail = "preview@sites.test";
 const localCookieName = "__sites_local_auth";
 const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
 const localAddresses = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -118,16 +117,7 @@ export function sites({ mockAuth = true } = {}): Plugin {
               : localUserId;
             setHeader(request, "oai-authenticated-user-id", owner);
             setHeader(request, "oai-authenticated-user-email", localEmail);
-            setHeader(
-              request,
-              "oai-authenticated-user-full-name",
-              localFullName,
-            );
-            setHeader(
-              request,
-              "oai-authenticated-user-full-name-encoding",
-              "percent-encoded-utf-8",
-            );
+
           }
           next();
           return;

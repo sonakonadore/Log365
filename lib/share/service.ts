@@ -253,8 +253,15 @@ export async function shareRequest(
       if (!target?.name || target.owner === owner) throw new ShareError(404, "친구 코드를 확인해 주세요.");
       const [first, second] = pair(owner, target.owner);
       if (op === "friend-request") {
-        await db.prepare("INSERT OR IGNORE INTO share_friends(first, second, requester) VALUES (?, ?, ?)")
+        const created = await db.prepare("INSERT OR IGNORE INTO share_friends(first, second, requester) VALUES (?, ?, ?)")
           .bind(first, second, owner).run();
+        if (!created.meta.changes) {
+          const existing = await relation(owner, target.owner);
+          if (!existing) throw conflict();
+          if (existing.accepted) throw new ShareError(409, "이미 친구예요.");
+          if (existing.requester !== owner)
+            throw new ShareError(409, "이미 받은 친구 신청이 있어요. 친구 목록에서 수락해 주세요.");
+        }
         return reply({ ok: true });
       }
       if (op === "friend-reply") {

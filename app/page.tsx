@@ -13,6 +13,7 @@ import {
   validDay,
   calendarDays,
   eventLabel,
+  englishDayHeading,
   occurrenceInRange,
   shift,
   defaults,
@@ -530,10 +531,7 @@ export default function Home() {
             </p>
             <h1>
               {view === "todo"
-                ? date.toLocaleDateString("en-US", {
-                    month: "long",
-                    day: "numeric",
-                  })
+                ? englishDayHeading(date)
                 : view === "goals" && scope !== "month"
                   ? year
                   : headingDate.toLocaleDateString("en-US", { month: "long" })}
@@ -639,7 +637,7 @@ export default function Home() {
                 <DailyDate date={date} />
               </header>
               <div className="sectionhead">
-                <h3 lang="en">Agenda</h3>
+                <h3 lang="en">AGENDA</h3>
                 <button
                   className="plain log-add"
                   aria-label="선택한 날짜에 일정 추가"
@@ -664,7 +662,7 @@ export default function Home() {
                 ))}
               </div>
               <div className="sectionhead ruled">
-                <h3 lang="en">Journal</h3>
+                <h3 lang="en">JOURNAL</h3>
                 <button
                   className="plain log-add"
                   aria-label={note ? "하루 기록 편집" : "하루 기록 추가"}

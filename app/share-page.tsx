@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { FriendCodeForm, OwnFriendCode } from "./friend-code-form";
 import { calendarDays, eventLabel, occurrenceInRange, palette } from "../lib/diary";
 import { noSharing, type Group, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
 
@@ -209,33 +210,27 @@ export function SharePage({ month }: { month: string }) {
     <div className="share-page">
       {error && <p role="alert" className="notice">{error}</p>}
       {!state ? <p className="muted">공유를 불러오는 중…</p> : <>
-        <section className="share-panel glass-panel" aria-label="친구">
-          <h2>친구</h2>
+        <section className="share-panel glass-panel" aria-labelledby="share-friends-title">
+          <h2 id="share-friends-title" lang="en">Be Friends!</h2>
           <form className="share-inline" onSubmit={event => {
             event.preventDefault();
-            void act({ op: "profile", name: new FormData(event.currentTarget).get("name") });
+            void act({ op: "profile", name: new FormData(event.currentTarget).get("share-nickname") });
           }}>
-            <label>닉네임<input name="name" key={state.me.name} defaultValue={state.me.name} required maxLength={24} /></label>
+            <label><span lang="en">my name</span><input name="share-nickname" autoComplete="off" key={state.me.name} defaultValue={state.me.name} required maxLength={24} /></label>
             <button disabled={busy}>저장</button>
           </form>
           {!state.me.name ? <small className="muted">닉네임을 정하면 친구 코드가 표시돼요.</small> : <>
             <div className="share-inline">
-              <label>내 친구 코드<input className="share-code" readOnly value={state.me.code} onFocus={event => event.currentTarget.select()} /></label>
+              <OwnFriendCode code={state.me.code} />
               <button type="button" onClick={async () => {
                 try { await navigator.clipboard.writeText(state.me.code); setCopy(true); }
                 catch { setError("친구 코드 칸에서 직접 복사해 주세요."); }
-              }}>{copy ? "복사됨" : "복사"}</button>
+              }}>복사</button>
+              <span className="friend-code-announcement" role="status">
+                {copy ? "친구 코드를 클립보드에 복사했어요." : ""}
+              </span>
             </div>
-            <form className="share-inline" onSubmit={event => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              const code = new FormData(form).get("code");
-              void act({ op: "friend-request", code }, () => form.reset());
-            }}>
-              <label>친구 코드<input className="share-code" name="code" placeholder="8자리" required maxLength={12}
-                autoCapitalize="characters" autoComplete="off" spellCheck={false} /></label>
-              <button disabled={busy}>신청</button>
-            </form>
+            <FriendCodeForm busy={busy} submit={code => act({ op: "friend-request", code })} />
           </>}
           <ul className="share-list">
             {state.incoming.map(friend => <li key={friend.code}>

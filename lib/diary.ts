@@ -91,6 +91,14 @@ export function keyDate(d: Date) {
 export function asDate(s: string) {
   return new Date(s + "T12:00:00");
 }
+const englishOrdinals = new Intl.PluralRules("en-US", { type: "ordinal" });
+const ordinalSuffixes = { one: "st", two: "nd", few: "rd", other: "th", zero: "th", many: "th" };
+
+export function englishDayHeading(date: Date) {
+  const label = date.toLocaleDateString("en-US", { month: "long", day: "numeric" });
+  return label + ordinalSuffixes[englishOrdinals.select(date.getDate())];
+}
+
 export function validDay(s: unknown): s is string {
   return (
     typeof s === "string" &&
