@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { shareRequest } from "../lib/share/service.ts";
+
+const sql = new DatabaseSync(":memory:");
+for (const file of ["0000_free_cobalt_man", "0003_calendar_sharing", "0004_short_friend_codes"])
+  sql.exec(readFileSync(new URL("../drizzle/" + file + ".sql", import.meta.url), "utf8"));
+const DB = { batch: async (statements) => Promise.all(statements.map(statement => statement.run())), prepare(query) {
+  return { bind(...params) {
+    const statement = sql.prepare(query);
+    return {
+      first: async () => statement.get(...params) ?? null,
+      all: async () => ({ results: statement.all(...params) }),
+      run: async () => ({ meta: { changes: Number(statement.run(...params).changes) } }),
+    };
+  } };
+} };
+const host = "http://localhost:49853";
+const save = sql.prepare("INSERT OR REPLACE INTO diary_records (owner, id, period, content, version) VALUES (?, ?, ?, ?, 1)");
+const work = { kind: "event", day: "2026-12-04", time: "14:00", title: "파란 일정", color: 7 };
+save.run("a", "event-blue", "2026-12", JSON.stringify(work));
+save.run("a", "event-red", "2026-12", JSON.stringify({ ...work, color: 0, title: "빨간 일정" }));
+save.run("a", "note-2026-12-04", "2026-12", JSON.stringify({ kind: "note", text: "비공개 일기", day: work.day }));
+const google = [{
+  calendarId: "fixture", eventId: "g1", title: "연결된 일정", day: work.day, endDay: work.day,
+  start: work.time, end: "15:00", allDay: false, etag: '"g1"', readOnly: false,
+}];
+const loadGoogle = async owner => owner === "a" ? google : [];
+const request = (owner, path, body, origin = host) =>
+  shareRequest(new Request(host + "/api/share" + path, body ? {
+    method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body),
+  } : {}), { DB }, owner ? { userId: owner } : null, loadGoogle);
+const value = async promise => {
+  const res = await promise;
+  const data = await res.json();
+  assert.ok(res.ok, JSON.stringify(data));
+  return data;
+};
+const state = owner => value(request(owner, "?op=state"));
+const act = (owner, body) => value(request(owner, "", body));
+const codes = {};
+for (const owner of ["a", "b", "c", "d"]) {
+  const initial = (await state(owner)).me;
+  assert.equal(initial.name, "");
+  assert.match(initial.code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+  await act(owner, { op: "profile", name: owner.toUpperCase() });
+  codes[owner] = (await state(owner)).me.code;
+  assert.equal(codes[owner], initial.code);
+}
+assert.equal(new Set(Object.values(codes)).size, 4);
+const apply = async (owner, id, op, options) => {
+  const group = (await state(owner)).groups.find(group => group.id === id);
+  return act(owner, { id, op, revision: group.revision, ...options });
+};
+const link = async (from, to) => {
+  await act(from, { op: "friend-request", code: codes[to].toLowerCase() });
+  assert.equal((await state(to)).incoming[0].code, codes[from]);
+  assert.equal((await request(from, "", { op: "friend-reply", code: codes[to], accept: true })).status, 409);
+  await act(to, { op: "friend-reply", code: codes[from], accept: true });
+};
+const events = id => "?op=events&month=2026-12&id=" + id;
+assert.equal((await request(null, "?op=state")).status, 401);
+assert.equal((await request("a", "", { op: "friend-request", code: codes.b }, "https://other.test")).status, 403);
+await link("a", "b");
+await link("a", "c");
+assert.equal((await state("a")).friends.length, 2);
+const { id } = await act("a", { op: "create", title: "공유 달력", code: codes.b });
+await apply("a", id, "rule", { rule: { scope: "all" } });
+assert.equal((await request("b", events(id))).status, 404);
+await apply("b", id, "vote", { accept: true });
+const group = (await state("a")).groups[0];
+assert.equal(group.members.length, 2);
+assert.equal((await request("a", "", { id, op: "invite", revision: group.revision, code: codes.c })).status, 403);
+await link("b", "c");
+await act("b", { op: "profile", name: "새 닉네임" });
+for (const friend of ["a", "c"]) {
+  assert.deepEqual((await state(friend)).friends.find(p => p.code === codes.b), { code: codes.b, name: "새 닉네임" });
+}
+sql.prepare("UPDATE share_profiles SET code=? WHERE owner='b'").run("f".repeat(32));
+const rotated = (await state("b")).me;
+assert.match(rotated.code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+assert.equal(rotated.name, "새 닉네임");
+codes.b = rotated.code;
+assert((await state("a")).friends.some(p => p.code === codes.b));
+for (let n = 0; n < 20; n++) {
+  const wrong = await request("d", "", { op: "friend-request", code: "ZZZZZZZZ" });
+  assert.equal(wrong.status, 404);
+}
+assert.equal((await request("d", "", { op: "friend-request", code: codes.b })).status, 429);
+await apply("a", id, "invite", { code: codes.c });
+const proposal = (await state("b")).groups[0];
+await apply("c", id, "vote", { accept: true });
+assert.equal((await request("c", events(id))).status, 404);
+assert.equal((await request("b", "", { id, op: "vote", revision: proposal.revision, accept: true })).status, 409);
+await apply("b", id, "vote", { accept: true });
+const titles = async (owner, calendar = id) => (await value(request(owner, events(calendar)))).map(e => e.data.title).sort();
+assert.deepEqual(await titles("c"), ["빨간 일정", "연결된 일정", "파란 일정"]);
+assert.equal((await request("d", events(id))).status, 404);
+assert.equal((await state("d")).groups.length, 0);
+await apply("a", id, "rule", { rule: { scope: "colors", colors: [7] } });
+assert.deepEqual(await titles("c"), ["연결된 일정", "파란 일정"]);
+await act("a", { op: "private", key: "local:event-blue", private: true });
+assert.deepEqual(await titles("b"), ["연결된 일정"]);
+await apply("a", id, "rule", { rule: { scope: "manual", events: ["local:event-blue", "local:event-red"] } });
+assert.deepEqual(await titles("b"), ["빨간 일정"]);
+await act("a", { op: "private", key: "local:event-blue", private: false });
+save.run("a", "event-blue", "2026-12", JSON.stringify({ ...work, title: "바뀐 원본" }));
+assert.deepEqual(await titles("b"), ["바뀐 원본", "빨간 일정"]);
+await apply("b", id, "leave");
+assert.equal((await request("b", events(id))).status, 404);
+await apply("a", id, "leave");
+assert.equal((await request("c", events(id))).status, 404);
+assert.equal(sql.prepare("SELECT count(*) AS count FROM diary_records").get().count, 3);
+console.log("PASS eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");

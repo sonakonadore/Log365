@@ -7,6 +7,7 @@ import { Editor } from "./editor";
 import { CalendarViews } from "./calendar-views";
 import { MonthGrid } from "./month-grid";
 import { TodoDay } from "./todo-day";
+import { SharePage } from "./share-page";
 import {
   asDate,
   validDay,
@@ -35,6 +36,7 @@ const tabs = [
   { view: "calendar", label: "calendar", key: "1" },
   { view: "goals", label: "goals", key: "2" },
   { view: "todo", label: "to-do", key: "3" },
+  { view: "share", label: "share", key: "4" },
 ] as const;
 const weekday = (d: Date) => d.toLocaleDateString("ko-KR", { weekday: "long" });
 type EventEntry = Extract<Entry, { kind: "event" }>;
@@ -384,7 +386,7 @@ export default function Home() {
         jumpTo(keyDate(new Date()), true);
         return;
       }
-      if (view !== "todo" && e.key.toLowerCase() === "c") {
+      if ((view === "calendar" || view === "goals") && e.key.toLowerCase() === "c") {
         e.preventDefault();
         add();
         return;
@@ -516,14 +518,14 @@ export default function Home() {
         </div>
       </header>
       <main>
-        <div className="mast">
+        <div className={view === "share" ? "mast share-mast" : "mast"}>
           <div>
             <p className="eyebrow">
               {view === "todo"
                 ? weekday(date)
                 : view === "calendar"
                   ? "MONTHLY PLANNER"
-                  : "GOAL JOURNAL"}{" "}
+                  : view === "share" ? "SHARED CALENDARS" : "GOAL JOURNAL"}{" "}
               <span>/</span> {year}
             </p>
             <h1>
@@ -793,6 +795,7 @@ export default function Home() {
             onChanged={refresh}
           />
         )}
+        {!auth && view === "share" && <SharePage month={month} />}
         <div className="foot">
           <button className="plain" onClick={() => {void refresh();void google.refresh();}}>
             {status}

@@ -1169,3 +1169,82 @@ dialog .colorchoices button i {
   [data-mode="schedule"] .chip time { display: block; font-size: 0.83em; color: var(--muted); }
   [data-mode="schedule"] .chips > small { display: none; }
 }
+
+.share-mast h1 { font-size: clamp(2.3rem, 4.3vw, 4.4rem); }
+.share-page {
+  font-size: 0.8125rem;
+  display: grid;
+  grid-template-columns: minmax(225px, .7fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 1rem;
+  padding-top: 1rem;
+}
+.share-panel {
+  min-width: 0;
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.share-panel h2, .share-panel h3 { font-size: 0.875rem; }
+.share-panel form, .share-rule, .share-invite {
+  display: grid;
+  gap: 0.5rem;
+}
+.share-panel select {
+  max-width: 100%;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+}
+.share-panel label { font-size: 0.75rem; }
+.share-panel input:not([type="checkbox"]) {
+  min-width: 0;
+  margin-block: 0.2rem 0;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.8125rem;
+}
+.share-panel .share-code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.07em;
+}
+.share-panel .share-inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.35rem;
+}
+.share-panel button {
+  justify-self: start;
+  min-height: 30px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.75rem;
+}
+.share-panel .grid button { justify-self: stretch; padding: 4px; }
+.share-panel input[type="checkbox"] { width: auto; margin: 0; }
+.share-page > .notice { grid-column: 1 / -1; }
+.share-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.share-list { margin: 0; padding: 0; list-style: none; }
+.share-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.share-list small { color: var(--muted); }
+.share-date { margin-top: 0.7rem; }
+.share-rule { border-block: 1px solid var(--line); padding-block: 0.6rem; }
+.share-panel summary { cursor: pointer; }
+@media (max-width: 790px) {
+  .share-page { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 500px) {
+  .share-panel input:not([type="checkbox"]) { font-size: 1rem; }
+  .share-panel .grid button { padding: 2px; }
+}

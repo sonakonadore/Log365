@@ -58,3 +58,36 @@ export const googleStates = sqliteTable("google_calendar_states", {
   verifier: text("verifier").notNull(),
   expires: integer("expires").notNull(),
 });
+
+export const shareProfiles = sqliteTable("share_profiles", {
+  owner: text("owner").primaryKey().notNull(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+});
+
+export const shareFriends = sqliteTable("share_friends", {
+  first: text("first").notNull(),
+  second: text("second").notNull(),
+  requester: text("requester").notNull(),
+  accepted: integer("accepted").notNull().default(0),
+}, (t) => [
+  primaryKey({ columns: [t.first, t.second] }),
+  index("share_friends_second").on(t.second),
+]);
+
+export const shareCalendars = sqliteTable("share_calendars", {
+  id: text("id").primaryKey().notNull(),
+  revision: integer("revision").notNull().default(1),
+  state: text("state").notNull(),
+});
+
+export const sharePrivateEvents = sqliteTable("share_private_events", {
+  owner: text("owner").notNull(),
+  event: text("event").notNull(),
+}, (t) => [primaryKey({ columns: [t.owner, t.event] })]);
+
+export const shareFriendAttempts = sqliteTable("share_friend_attempts", {
+  owner: text("owner").primaryKey().notNull(),
+  hour: integer("hour").notNull(),
+  attempts: integer("attempts").notNull(),
+});

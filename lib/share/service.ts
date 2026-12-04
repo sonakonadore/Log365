@@ -1,0 +1,329 @@
+import { calendarDays, occurrenceInRange, palette, validMonth, type DiaryEvent } from "../diary.ts";
+import { displayEvent, type GoogleEvent } from "../google/events.ts";
+import { getLink, configured, type CalendarEnv } from "../google/auth.ts";
+import { calendarRequest } from "../google/service.ts";
+import { noSharing, type Group, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
+
+type Profile = Person & { owner: string };
+type Calendar = {
+  title: string;
+  host: string;
+  members: string[];
+  pending?: { candidate: string; accepted: string[] };
+  rules: Record<string, Rule>;
+};
+type Row = { id: string; revision: number; state: string };
+type Friend = { owner: string; requester: string; accepted: number };
+type Action = {
+  op?: string; code?: string; id?: string; title?: string; revision?: number;
+  name?: string; accept?: boolean; rule?: Rule; key?: string; private?: boolean;
+};
+type LoadGoogle = (owner: string, month: string) => Promise<GoogleEvent[]>;
+
+class ShareError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+const unavailable = () => new ShareError(404, "공유 캘린더를 찾을 수 없어요.");
+const conflict = () => new ShareError(409, "공유 상태가 바뀌었어요. 새로고침한 뒤 다시 시도해 주세요.");
+const invalid = () => new ShareError(400, "입력값을 확인해 주세요.");
+const allowedKey = (key: unknown): key is string =>
+  typeof key === "string" && key.length <= 2300 && /^(local:|google:).+/.test(key);
+const person = ({ code, name }: Profile): Person => ({ code, name });
+const friendAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const shortCode = /^[0-9A-HJKMNP-TV-Z]{8}$/;
+const oldCode = /^[0-9a-f]{32}$/i;
+function newFriendCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, byte => friendAlphabet[byte % friendAlphabet.length]).join("");
+}
+function normalizeCode(input: unknown) {
+  if (typeof input !== "string" || input.length > 64) throw invalid();
+  const compact = input.trim().replace(/[\s-]/g, "");
+  if (oldCode.test(compact)) return compact.toLowerCase();
+  const code = compact.toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
+  if (!shortCode.test(code)) throw invalid();
+  return code;
+}
+const pair = (a: string, b: string) => [a, b].sort();
+const reply = (body: unknown, status = 200) =>
+  Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+
+function parseRule(rule: Rule | undefined): Rule {
+  if (!rule) throw invalid();
+  if (rule.scope === "none" || rule.scope === "all") return { ...noSharing, scope: rule.scope };
+  if (rule.scope === "colors" && Array.isArray(rule.colors) &&
+      rule.colors.length <= palette.length &&
+      rule.colors.every(color => Number.isInteger(color) && color >= 0 && color < palette.length))
+    return { ...noSharing, scope: "colors", colors: [...new Set(rule.colors)] };
+  if (rule.scope === "manual" && Array.isArray(rule.events) && rule.events.length <= 300 &&
+      rule.events.every(allowedKey))
+    return { ...noSharing, scope: "manual", events: [...new Set(rule.events)] };
+  throw invalid();
+}
+
+async function googleEvents(env: CalendarEnv, owner: string, month: string) {
+  if (!configured(env) || env.GOOGLE_CALENDAR_MODE !== "live") return [];
+  const link = await getLink(env, owner);
+  if (!link?.calendar) return [];
+  const url = new URL("/api/google-calendar", env.GOOGLE_REDIRECT_URI);
+  url.search = new URLSearchParams({ op: "events", calendarId: link.calendar, month }).toString();
+  const response = await calendarRequest(new Request(url), env, owner);
+  if (!response.ok) throw new ShareError(502, "공유된 Google 일정을 불러오지 못했어요.");
+  return await response.json() as GoogleEvent[];
+}
+
+async function liveEvents(db: D1Database, owner: string, month: string, loadGoogle: LoadGoogle) {
+  const days = calendarDays(month);
+  const [rows, google] = await Promise.all([
+    db.prepare(`SELECT id, content FROM diary_records
+      WHERE owner = ? AND id LIKE 'event-%'
+      AND json_extract(content, '$.day') <= ?
+      AND (json_extract(content, '$.repeat.frequency') IS NOT NULL OR
+        coalesce(json_extract(content, '$.endDay'), json_extract(content, '$.day')) >= ?)`)
+      .bind(owner, days.at(-1), days[0]).all<{ id: string; content: string }>(),
+    loadGoogle(owner, month),
+  ]);
+  function event(key: string, source: ShareEvent["source"], data: DiaryEvent): ShareEvent {
+    const { kind, day, endDay, title, time, color, repeat } = data;
+    return { key, source, data: { kind, day, endDay, title, time, color, repeat } };
+  }
+  return [
+    ...rows.results.flatMap(row => {
+      const data = JSON.parse(row.content) as DiaryEvent;
+      return data.kind === "event" && occurrenceInRange(data, days[0], days.at(-1)!)
+        ? [event("local:" + row.id, "Log365", data)] : [];
+    }),
+    ...google.map(item => {
+      const projected = displayEvent(item);
+      return event(projected.id, "Google", projected.data);
+    }),
+  ];
+}
+
+export async function shareRequest(
+  request: Request,
+  env: CalendarEnv,
+  user: { userId: string } | null,
+  loadGoogle: LoadGoogle = (owner, month) => googleEvents(env, owner, month),
+) {
+  try {
+    if (!user) return reply({ error: "Log365에 먼저 로그인해 주세요." }, 401);
+    const db = env.DB;
+    if (!db) throw new ShareError(503, "일정 공유 저장소를 열 수 없어요.");
+    const owner = user.userId, url = new URL(request.url);
+    const post = request.method === "POST";
+    if (post && (request.headers.get("origin") !== url.origin ||
+        !request.headers.get("content-type")?.startsWith("application/json")))
+      throw new ShareError(403, "잘못된 공유 요청이에요.");
+    if (!post && request.method !== "GET") throw invalid();
+    const payload = post ? await request.json().catch(() => null) : {};
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw invalid();
+    const data = payload as Action;
+    const profileBy = (column: "owner" | "code", key: string) =>
+      db.prepare("SELECT owner, code, name FROM share_profiles WHERE " + column + " = ?")
+        .bind(key).first<Profile>();
+    const getGroup = (id: string) =>
+      db.prepare("SELECT id, revision, state FROM share_calendars WHERE id = ?").bind(id).first<Row>();
+    const relation = (a: string, b: string) =>
+      db.prepare("SELECT requester, accepted FROM share_friends WHERE first = ? AND second = ?")
+        .bind(...pair(a, b)).first<Omit<Friend, "owner">>();
+    const privateEvents = async (personId: string) => new Set(
+      (await db.prepare("SELECT event FROM share_private_events WHERE owner = ?")
+        .bind(personId).all<{ event: string }>()).results.map(row => row.event),
+    );
+    let profile = await profileBy("owner", owner);
+    for (let attempt = 0; attempt < 4 && (!profile || !shortCode.test(profile.code)); attempt++) {
+      const next = newFriendCode();
+      if (profile) {
+        await db.prepare("UPDATE OR IGNORE share_profiles SET code = ? WHERE owner = ? AND code = ?")
+          .bind(next, owner, profile.code).run();
+      } else {
+        await db.prepare("INSERT OR IGNORE INTO share_profiles(owner, code, name) VALUES (?, ?, '')")
+          .bind(owner, next).run();
+      }
+      profile = await profileBy("owner", owner);
+    }
+    if (!profile || !shortCode.test(profile.code))
+      throw new ShareError(503, "친구 코드를 만들지 못했어요.");
+
+    const op = post ? data.op : url.searchParams.get("op");
+    if (!post && op === "state") {
+      const connections = await db.prepare(`SELECT CASE WHEN first = ? THEN second ELSE first END AS owner,
+        requester, accepted FROM share_friends WHERE first = ? OR second = ?`)
+        .bind(owner, owner, owner).all<Friend>();
+      const groupRows = await db.prepare(`SELECT id, revision, state FROM share_calendars s
+        WHERE EXISTS (SELECT 1 FROM json_each(s.state, '$.members') WHERE value = ?)
+        OR json_extract(s.state, '$.pending.candidate') = ? ORDER BY id`)
+        .bind(owner, owner).all<Row>();
+      const calendars = groupRows.results.map(row => ({ ...row, calendar: JSON.parse(row.state) as Calendar }));
+      const needed = new Set(connections.results.map(row => row.owner));
+      for (const { calendar } of calendars) {
+        calendar.members.forEach(id => needed.add(id));
+        if (calendar.pending) needed.add(calendar.pending.candidate);
+      }
+      const ids = [...needed];
+      const people = new Map<string, Person>([[owner, person(profile)]]);
+      for (let start = 0; start < ids.length; start += 80) {
+        const batch = ids.slice(start, start + 80);
+        const rows = await db.prepare(`SELECT owner, code, name FROM share_profiles WHERE owner IN (${batch.map(() => "?").join(",")})`)
+          .bind(...batch).all<Profile>();
+        rows.results.forEach(row => people.set(row.owner, person(row)));
+      }
+      const groups: Group[] = calendars.map(({ id, revision, calendar }) => ({
+        id, revision, title: calendar.title, host: calendar.host === owner, member: calendar.members.includes(owner),
+        members: calendar.members.map(id => people.get(id)!),
+        rule: calendar.rules[owner] ?? noSharing,
+        waiting: calendar.pending ? {
+          candidate: people.get(calendar.pending.candidate)!,
+          names: [...calendar.members, calendar.pending.candidate]
+            .filter(id => !calendar.pending!.accepted.includes(id)).map(id => people.get(id)!.name),
+          canVote: !calendar.pending.accepted.includes(owner),
+        } : undefined,
+      }));
+      const matches = (test: (row: Friend) => boolean) =>
+        connections.results.filter(test).map(row => people.get(row.owner)!);
+      return reply({
+        me: person(profile), groups,
+        friends: matches(row => row.accepted === 1),
+        incoming: matches(row => !row.accepted && row.requester !== owner),
+        outgoing: matches(row => !row.accepted && row.requester === owner),
+      } satisfies ShareState);
+    }
+    if (!post && (op === "mine" || op === "events")) {
+      const month = url.searchParams.get("month");
+      if (!validMonth(month)) throw invalid();
+      if (op === "mine") {
+        const entries = await liveEvents(db, owner, month, loadGoogle);
+        const hidden = await privateEvents(owner);
+        return reply(entries.map(entry => ({ ...entry, private: hidden.has(entry.key) })));
+      }
+      const row = await getGroup(url.searchParams.get("id") ?? "");
+      if (!row) throw unavailable();
+      const calendar = JSON.parse(row.state) as Calendar;
+      if (!calendar.members.includes(owner)) throw unavailable();
+      const shared = await Promise.all(calendar.members.map(async member => {
+        const rule = calendar.rules[member] ?? noSharing;
+        if (rule.scope === "none") return [];
+        const entries = await liveEvents(db, member, month, loadGoogle);
+        const [hidden, by] = await Promise.all([privateEvents(member), profileBy("owner", member)]);
+        return entries.filter(entry => !hidden.has(entry.key) && (
+          rule.scope === "all" || (rule.scope === "colors" && rule.colors.includes(entry.data.color)) ||
+          (rule.scope === "manual" && rule.events.includes(entry.key))
+        )).map(({ key, ...entry }) => ({ ...entry, key: JSON.stringify([by!.code, key]), name: by!.name }));
+      }));
+      if ((await getGroup(row.id))?.revision !== row.revision) throw conflict();
+      return reply(shared.flat());
+    }
+    if (!post) throw invalid();
+    if (op === "profile") {
+      if (typeof data.name !== "string" || !data.name.trim() || data.name.length > 24) throw invalid();
+      await db.prepare("UPDATE share_profiles SET name = ? WHERE owner = ?")
+        .bind(data.name.trim(), owner).run();
+      return reply({ ok: true });
+    }
+    if (op === "private") {
+      if (!allowedKey(data.key) || typeof data.private !== "boolean") throw invalid();
+      await db.batch([
+        db.prepare(data.private
+          ? "INSERT OR IGNORE INTO share_private_events(owner, event) VALUES (?, ?)"
+          : "DELETE FROM share_private_events WHERE owner = ? AND event = ?").bind(owner, data.key),
+        db.prepare(`UPDATE share_calendars SET revision = revision + 1
+          WHERE EXISTS (SELECT 1 FROM json_each(share_calendars.state, '$.members') WHERE value = ?)`).bind(owner),
+      ]);
+      return reply({ ok: true });
+    }
+    if (op === "friend-request" || op === "friend-reply" || op === "create" || op === "invite") {
+      const code = normalizeCode(data.code);
+      if (op === "friend-request") {
+        if (!profile.name) throw new ShareError(400, "닉네임부터 정해 주세요.");
+        const hour = Math.floor(Date.now() / 3600000);
+        const attempt = await db.prepare(`INSERT INTO share_friend_attempts(owner, hour, attempts) VALUES (?, ?, 1)
+          ON CONFLICT(owner) DO UPDATE SET hour = excluded.hour,
+            attempts = CASE WHEN share_friend_attempts.hour = excluded.hour
+              THEN share_friend_attempts.attempts + 1 ELSE 1 END
+          WHERE share_friend_attempts.hour <> excluded.hour OR share_friend_attempts.attempts < 20
+          RETURNING attempts`).bind(owner, hour).first<{ attempts: number }>();
+        if (!attempt) throw new ShareError(429, "친구 신청이 많아요. 잠시 뒤 다시 시도해 주세요.");
+      }
+      const target = await profileBy("code", code);
+      if (!target?.name || target.owner === owner) throw new ShareError(404, "친구 코드를 확인해 주세요.");
+      const [first, second] = pair(owner, target.owner);
+      if (op === "friend-request") {
+        await db.prepare("INSERT OR IGNORE INTO share_friends(first, second, requester) VALUES (?, ?, ?)")
+          .bind(first, second, owner).run();
+        return reply({ ok: true });
+      }
+      if (op === "friend-reply") {
+        if (typeof data.accept !== "boolean") throw invalid();
+        const result = await db.prepare(data.accept
+          ? "UPDATE share_friends SET accepted = 1 WHERE first = ? AND second = ? AND requester = ? AND accepted = 0"
+          : "DELETE FROM share_friends WHERE first = ? AND second = ? AND requester = ? AND accepted = 0")
+          .bind(first, second, target.owner).run();
+        if (!result.meta.changes) throw conflict();
+        return reply({ ok: true });
+      }
+      if ((await relation(owner, target.owner))?.accepted !== 1)
+        throw new ShareError(403, "친구를 맺은 계정만 초대할 수 있어요.");
+      if (op === "create") {
+        if (typeof data.title !== "string" || !data.title.trim() || data.title.length > 70) throw invalid();
+        const id = crypto.randomUUID();
+        const calendar: Calendar = { title: data.title.trim(), host: owner, members: [owner],
+          pending: { candidate: target.owner, accepted: [owner] }, rules: {} };
+        await db.prepare("INSERT INTO share_calendars(id, state) VALUES (?, ?)")
+          .bind(id, JSON.stringify(calendar)).run();
+        return reply({ id }, 201);
+      }
+    }
+    if (typeof data.id !== "string" || !/^[a-f0-9-]{36}$/.test(data.id)) throw invalid();
+    const row = await getGroup(data.id);
+    if (!row) throw unavailable();
+    const calendar = JSON.parse(row.state) as Calendar;
+    const member = calendar.members.includes(owner);
+    const pending = calendar.pending;
+    if (!member && pending?.candidate !== owner) throw unavailable();
+    if (row.revision !== data.revision) throw conflict();
+    if (op === "invite") {
+      if (!member || calendar.host !== owner || pending || calendar.members.length >= 12)
+        throw new ShareError(403, "지금은 새 멤버를 초대할 수 없어요.");
+      const target = await profileBy("code", normalizeCode(data.code));
+      if (!target || calendar.members.includes(target.owner)) throw invalid();
+      const matches = await Promise.all(calendar.members.map(id => relation(id, target.owner)));
+      if (matches.some(row => row?.accepted !== 1))
+        throw new ShareError(403, "기존 멤버 모두와 친구인 사람만 초대할 수 있어요.");
+      calendar.pending = { candidate: target.owner, accepted: [owner] };
+    } else if (op === "vote" && pending && !pending.accepted.includes(owner)) {
+      if (typeof data.accept !== "boolean") throw invalid();
+      if (!data.accept) delete calendar.pending;
+      else {
+        pending.accepted.push(owner);
+        if (pending.accepted.length === calendar.members.length + 1) {
+          calendar.members.push(pending.candidate);
+          delete calendar.pending;
+        }
+      }
+    } else if (op === "rule" && member) {
+      calendar.rules[owner] = parseRule(data.rule);
+    } else if (op === "leave" && member) {
+      if (calendar.host === owner) {
+        const result = await db.prepare("DELETE FROM share_calendars WHERE id = ? AND revision = ?")
+          .bind(row.id, row.revision).run();
+        if (!result.meta.changes) throw conflict();
+        return reply({ ok: true });
+      }
+      calendar.members = calendar.members.filter(id => id !== owner);
+      delete calendar.rules[owner];
+      delete calendar.pending;
+    } else throw invalid();
+    const result = await db.prepare("UPDATE share_calendars SET state = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+      .bind(JSON.stringify(calendar), row.id, row.revision).run();
+    if (!result.meta.changes) throw conflict();
+    return reply({ ok: true });
+  } catch (error) {
+    if (error instanceof ShareError) return reply({ error: error.message }, error.status);
+    return reply({ error: "일정 공유를 불러오거나 저장하지 못했어요. 잠시 후 다시 시도해 주세요." }, 500);
+  }
+}
