@@ -1190,15 +1190,6 @@ dialog .colorchoices button i {
   display: grid;
   gap: 0.5rem;
 }
-.share-panel select {
-  max-width: 100%;
-  border: 1px solid var(--control-border);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-  font: inherit;
-}
 .share-panel label { font-size: 0.75rem; }
 .share-panel input:not([type="checkbox"]) {
   min-width: 0;
@@ -1383,3 +1374,93 @@ dialog .colorchoices button i {
   .friend-code-slot { border: 1px solid ButtonBorder; }
   .friend-code-slot[data-active="true"] { border-color: Highlight; }
 }
+
+.share-panel .colorchoices button { padding: 0; }
+
+.share-panel .share-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  justify-self: stretch;
+  min-width: 0;
+  gap: 0.5rem;
+  padding-inline: 0.55rem;
+  color: var(--ink);
+  text-align: left;
+}
+.share-select-trigger > span:last-child {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+}
+.share-select-value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.share-select-positioner { z-index: 10; }
+.share-select-popup {
+  min-width: var(--anchor-width);
+  max-width: calc(100vw - 2rem);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+.share-select-list {
+  max-height: min(16rem, var(--available-height));
+  overflow: auto;
+  padding: 0.2rem;
+}
+.share-select-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 30px;
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+.share-select-option[data-highlighted] { background: var(--wash); }
+.share-scope-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.share-friend-picker legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.share-friend-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-height: 8rem;
+  overflow: auto;
+}
+.share-panel .share-friend-option {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.share-friend-option:has(input:checked) {
+  background: var(--wash);
+  border-color: var(--control-border);
+}
+.share-friend-option input { accent-color: var(--ink); }

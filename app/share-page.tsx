@@ -1,8 +1,14 @@
 "use client";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Select } from "@base-ui/react/select";
+import { Check, ChevronDown } from "lucide-react";
 import { FriendCodeForm, OwnFriendCode } from "./friend-code-form";
 import { calendarDays, eventLabel, occurrenceInRange, palette } from "../lib/diary";
-import { noSharing, type Group, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
+import { maxShareMembers, type Group, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
+
+class ShareApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 async function shareApi<T>(query: string, body?: object, signal?: AbortSignal): Promise<T> {
   const res = await fetch("/api/share" + query, {
@@ -15,7 +21,7 @@ async function shareApi<T>(query: string, body?: object, signal?: AbortSignal): 
     } : {}),
   });
   const result = await res.json();
-  if (!res.ok) throw new Error((result as { error?: string } | null)?.error || "공유에 연결하지 못했어요.");
+  if (!res.ok) throw new ShareApiError((result as { error?: string } | null)?.error || "공유에 연결하지 못했어요.", res.status);
   return result as T;
 }
 
@@ -25,12 +31,79 @@ const scopes: Record<Scope, string> = {
 const toggle = <T,>(values: T[], value: T) =>
   values.includes(value) ? values.filter(current => current !== value) : [...values, value];
 
-function FriendSelect({ friends }: { friends: Person[] }) {
+function ShareSelect<T extends string>({ title, value, options, onChange }: {
+  title: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) {
   return (
-    <select required name="friend" aria-label="초대할 친구" defaultValue="">
-      <option value="" disabled>친구 선택</option>
-      {friends.map(friend => <option key={friend.code} value={friend.code}>{friend.name}</option>)}
-    </select>
+    <Select.Root value={value} items={options} modal={false}
+      onValueChange={next => { if (next !== null) onChange(next); }}>
+      <Select.Trigger className="share-select-trigger" aria-label={title}>
+        <Select.Value className="share-select-value" />
+        <Select.Icon><ChevronDown size={14} aria-hidden="true" /></Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner className="share-select-positioner" sideOffset={5} alignItemWithTrigger={false}>
+          <Select.Popup className="share-select-popup">
+            <Select.List className="share-select-list">
+              {options.map(option => (
+                <Select.Item key={option.value} value={option.value} className="share-select-option">
+                  <Select.ItemText>{option.label}</Select.ItemText>
+                  <Select.ItemIndicator><Check size={14} aria-hidden="true" /></Select.ItemIndicator>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
+  );
+}
+
+const scopeOptions = (Object.keys(scopes) as Scope[]).map(value => ({ value, label: scopes[value] }));
+
+function InviteFriends({ friends, busy, limit, newGroup = false, submit }: {
+  friends: Person[];
+  busy: boolean;
+  limit: number;
+  newGroup?: boolean;
+  submit: (codes: string[], title: string) => Promise<boolean>;
+}) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const codes = picked.filter(code => friends.some(friend => friend.code === code));
+  return (
+    <form className="share-invite-form" onSubmit={async event => {
+      event.preventDefault();
+      if (busy || !codes.length || codes.length > limit) return;
+      const form = event.currentTarget;
+      const title = String(new FormData(form).get("title") ?? "").trim();
+      if (await submit(codes, title)) {
+        setPicked([]);
+        form.reset();
+      }
+    }}>
+      {newGroup && <label>공유 캘린더 이름<input name="title" required maxLength={70} /></label>}
+      <fieldset className="share-friend-picker" disabled={busy}>
+        <legend>초대할 친구</legend>
+        <div className="share-friend-options">
+          {friends.map(friend => {
+            const checked = codes.includes(friend.code);
+            return (
+              <label key={friend.code} className="share-friend-option">
+                <input type="checkbox" checked={checked} disabled={!checked && codes.length >= limit}
+                  onChange={() => setPicked(current => toggle(current, friend.code))} />
+                <span>{friend.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <button disabled={busy || !codes.length}>
+        {newGroup ? "일정 공유 신청" : "친구 초대"}{codes.length > 0 && ` (${codes.length})`}
+      </button>
+    </form>
   );
 }
 
@@ -90,12 +163,11 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
       event.preventDefault();
       if (await save(rule)) setDraft(null);
     }}>
-      <label>
-        내 일정 공유 범위
-        <select value={rule.scope} onChange={event => setDraft({ ...rule, scope: event.target.value as Scope })}>
-          {Object.entries(scopes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
+      <div className="share-scope-control">
+        <span>내 일정 공유 범위</span>
+        <ShareSelect title="내 일정 공유 범위" value={rule.scope} options={scopeOptions}
+          onChange={scope => setDraft({ ...rule, scope })} />
+      </div>
       <small className="muted">Log365와 연결된 Google 일정에 적용돼요. 전체와 색상 지정에는 기존 일정과 앞으로 추가하는 일정이 포함돼요.</small>
       {rule.scope === "colors" && (
         <div className="colorchoices" role="group" aria-label="공유할 색상">
@@ -187,6 +259,7 @@ export function SharePage({ month }: { month: string }) {
       onDone?.(result);
       return true;
     } catch (error) {
+      if (error instanceof ShareApiError && error.status === 409) await refresh().catch(() => {});
       setError(message(error));
       return false;
     } finally { setBusy(false); }
@@ -194,16 +267,6 @@ export function SharePage({ month }: { month: string }) {
   const inGroup = (op: string, fields?: object) => group && act({
     op, id: group.id, revision: group.revision, ...fields,
   });
-  function invite(event: FormEvent<HTMLFormElement>, newGroup: boolean) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    if (newGroup) void act({ op: "create", code: data.get("friend"), title: data.get("title") }, ({ id }) => {
-      if (id) setSelected(id);
-      form.reset();
-    });
-    else void inGroup("invite", { code: data.get("friend") });
-  }
   const friendsToInvite = state?.friends.filter(friend =>
     !group?.members.some(member => member.code === friend.code)) ?? [];
   return (
@@ -241,21 +304,19 @@ export function SharePage({ month }: { month: string }) {
             {state.outgoing.map(friend => <li key={friend.code}>{friend.name} · 수락 대기</li>)}
             {state.friends.map(friend => <li key={friend.code}>{friend.name}</li>)}
           </ul>
-          {state.friends.length > 0 && <form onSubmit={event => invite(event, true)}>
-            <label>공유 캘린더 이름<input name="title" required maxLength={70} /></label>
-            <FriendSelect friends={state.friends} />
-            <button disabled={busy}>일정 공유 신청</button>
-          </form>}
+          {state.friends.length > 0 && (
+            <InviteFriends friends={state.friends} busy={busy} limit={maxShareMembers - 1} newGroup
+              submit={(codes, title) => act({ op: "create", codes, title }, ({ id }) => { if (id) setSelected(id); })} />
+          )}
         </section>
         <section className="share-panel glass-panel" aria-label="공유 캘린더">
           <h2>공유 캘린더</h2>
           {group ? <>
-            <select aria-label="공유 캘린더 선택" value={group.id} onChange={event => setSelected(event.target.value)}>
-              {state.groups.map(group => <option key={group.id} value={group.id}>{group.title}</option>)}
-            </select>
+            <ShareSelect title="공유 캘린더 선택" value={group.id} onChange={setSelected}
+              options={state.groups.map(group => ({ value: group.id, label: group.title }))} />
             <p className="muted">{group.members.map(member => member.name).join(" · ")}</p>
             {group.waiting && <section className="share-invite">
-              <p>{group.waiting.candidate.name} 님 초대</p>
+              <p>{(group.waiting.candidates ?? [group.waiting.candidate]).map(person => person.name).join(" · ")} 님 초대</p>
               <p className="muted">{group.member ? "합류 후 새 멤버에게도 내 공유 범위 " + scopes[group.rule.scope] + " 설정이 적용돼요." : "참여한 뒤 공유할 내 일정을 고를 수 있어요."}</p>
               <small className="muted">{group.waiting.names.join(" · ")} 동의 대기</small>
               {group.waiting.canVote && <div className="share-actions">
@@ -264,11 +325,10 @@ export function SharePage({ month }: { month: string }) {
               </div>}
             </section>}
             {group.member && <>
-              {group.host && !group.waiting && group.members.length < 12 && friendsToInvite.length > 0 && (
-                <form className="share-actions" onSubmit={event => invite(event, false)}>
-                  <FriendSelect friends={friendsToInvite} />
-                  <button disabled={busy}>친구 초대</button>
-                </form>
+              {group.host && !group.waiting && group.members.length < maxShareMembers && friendsToInvite.length > 0 && (
+                <InviteFriends key={group.id} friends={friendsToInvite} busy={busy}
+                  limit={maxShareMembers - group.members.length}
+                  submit={codes => inGroup("invite", { codes }) ?? Promise.resolve(false)} />
               )}
               <ScopeForm key={group.id} group={group} busy={busy} entries={events?.key === key ? events.mine : []}
                 save={rule => inGroup("rule", { rule }) ?? Promise.resolve(false)}

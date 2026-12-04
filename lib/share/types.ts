@@ -10,7 +10,7 @@ export type Group = {
   members: Person[];
   host: boolean;
   member: boolean;
-  waiting?: { candidate: Person; names: string[]; canVote: boolean };
+  waiting?: { candidate: Person; candidates?: Person[]; names: string[]; canVote: boolean };
   rule: Rule;
 };
 export type ShareState = {
@@ -27,4 +27,5 @@ export type ShareEvent = {
   private?: boolean;
   data: Pick<DiaryEvent, "kind" | "day" | "endDay" | "time" | "title" | "color" | "repeat">;
 };
+export const maxShareMembers = 12;
 export const noSharing: Rule = { scope: "none", colors: [], events: [] };

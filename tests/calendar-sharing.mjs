@@ -40,7 +40,7 @@ const value = async promise => {
 const state = owner => value(request(owner, "?op=state"));
 const act = (owner, body) => value(request(owner, "", body));
 const codes = {};
-for (const owner of ["a", "b", "c", "d"]) {
+for (const owner of ["a", "b", "c", "d", "e", "f"]) {
   const initial = (await state(owner)).me;
   assert.equal(initial.name, "");
   assert.match(initial.code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
@@ -48,7 +48,7 @@ for (const owner of ["a", "b", "c", "d"]) {
   codes[owner] = (await state(owner)).me.code;
   assert.equal(codes[owner], initial.code);
 }
-assert.equal(new Set(Object.values(codes)).size, 4);
+assert.equal(new Set(Object.values(codes)).size, 6);
 const apply = async (owner, id, op, options) => {
   const group = (await state(owner)).groups.find(group => group.id === id);
   return act(owner, { id, op, revision: group.revision, ...options });
@@ -67,7 +67,13 @@ assert.equal((await request("a", "", { op: "friend-request", code: codes.b }, "h
 await link("a", "b");
 await link("a", "c");
 assert.equal((await state("a")).friends.length, 2);
+assert.equal((await request("a", "", { op: "create", title: "친구 미확정", codes: [codes.b, codes.c] })).status, 403);
 const { id } = await act("a", { op: "create", title: "공유 달력", code: codes.b });
+// A proposal saved before batch invitations still appears and can be accepted.
+sql.prepare(`UPDATE share_calendars
+  SET state=json_set(json_remove(state, '$.pending.candidates'), '$.pending.candidate', 'b') WHERE id=?`).run(id);
+assert.equal((await state("b")).groups.find(group => group.id === id).waiting.candidates[0].code, codes.b);
+
 await apply("a", id, "rule", { rule: { scope: "all" } });
 assert.equal((await request("b", events(id))).status, 404);
 await apply("b", id, "vote", { accept: true });
@@ -113,9 +119,34 @@ assert.deepEqual(await titles("b"), ["빨간 일정"]);
 await act("a", { op: "private", key: "local:event-blue", private: false });
 save.run("a", "event-blue", "2026-12", JSON.stringify({ ...work, title: "바뀐 원본" }));
 assert.deepEqual(await titles("b"), ["바뀐 원본", "빨간 일정"]);
+const createBatch = async title => (await act("a", { op: "create", title, codes: [codes.b, codes.c] })).id;
+const batch = await createBatch("한 번에 둘");
+assert.deepEqual((await state("a")).groups.find(group => group.id === batch).waiting.candidates.map(p => p.code).sort(), [codes.b, codes.c].sort());
+await apply("b", batch, "vote", { accept: true });
+assert.equal((await request("b", events(batch))).status, 404);
+await apply("c", batch, "vote", { accept: true });
+assert.equal((await state("b")).groups.find(group => group.id === batch).members.length, 3);
+const declined = await createBatch("한 명 거절");
+await apply("b", declined, "vote", { accept: true });
+await apply("c", declined, "vote", { accept: false });
+assert.equal((await state("b")).groups.find(group => group.id === declined).members.length, 2);
+assert.equal((await request("c", events(declined))).status, 404);
+
+for (const added of ["e", "f"]) for (const member of ["a", "b", "c"]) await link(member, added);
+const beforeBatch = (await state("a")).groups.find(group => group.id === id);
+assert.equal((await request("a", "", { id, op: "invite", revision: beforeBatch.revision, codes: [codes.e, codes.f] })).status, 403);
+await link("e", "f");
+await apply("a", id, "invite", { codes: [codes.e, codes.f] });
+for (const participant of ["b", "c", "e"]) await apply(participant, id, "vote", { accept: true });
+assert.equal((await request("e", events(id))).status, 404);
+assert.equal((await request("f", events(id))).status, 404);
+await apply("f", id, "vote", { accept: true });
+assert.equal((await state("f")).groups.find(group => group.id === id).members.length, 5);
+assert.deepEqual(await titles("e"), ["바뀐 원본", "빨간 일정"]);
+
 await apply("b", id, "leave");
 assert.equal((await request("b", events(id))).status, 404);
 await apply("a", id, "leave");
 assert.equal((await request("c", events(id))).status, 404);
 assert.equal(sql.prepare("SELECT count(*) AS count FROM diary_records").get().count, 3);
-console.log("PASS eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");
+console.log("PASS batch creation/invites, legacy proposals, eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");

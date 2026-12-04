@@ -2,20 +2,30 @@ import { calendarDays, occurrenceInRange, palette, validMonth, type DiaryEvent }
 import { displayEvent, type GoogleEvent } from "../google/events.ts";
 import { getLink, configured, digest, hex, type CalendarEnv } from "../google/auth.ts";
 import { calendarRequest } from "../google/service.ts";
-import { noSharing, type Group, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
+import { maxShareMembers, noSharing, type Group, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
 
 type Profile = Person & { owner: string };
+type Pending = { candidates: string[]; accepted: string[] };
 type Calendar = {
   title: string;
   host: string;
   members: string[];
-  pending?: { candidate: string; accepted: string[] };
+  pending?: Pending;
   rules: Record<string, Rule>;
 };
 type Row = { id: string; revision: number; state: string };
 type Friend = { owner: string; requester: string; accepted: number };
+function readCalendar(row: Row): Calendar {
+  const { pending, ...calendar } = JSON.parse(row.state) as Omit<Calendar, "pending"> & {
+    pending?: Pending | { candidate: string; accepted: string[] };
+  };
+  if (!pending) return calendar;
+  return { ...calendar, pending: "candidates" in pending
+    ? pending : { candidates: [pending.candidate], accepted: pending.accepted } };
+}
+
 type Action = {
-  op?: string; code?: string; id?: string; title?: string; revision?: number;
+  op?: string; code?: string; codes?: string[]; id?: string; title?: string; revision?: number;
   name?: string; accept?: boolean; rule?: Rule; key?: string; private?: boolean;
 };
 type LoadGoogle = (owner: string, month: string) => Promise<GoogleEvent[]>;
@@ -157,13 +167,14 @@ export async function shareRequest(
         .bind(owner, owner, owner).all<Friend>();
       const groupRows = await db.prepare(`SELECT id, revision, state FROM share_calendars s
         WHERE EXISTS (SELECT 1 FROM json_each(s.state, '$.members') WHERE value = ?)
-        OR json_extract(s.state, '$.pending.candidate') = ? ORDER BY id`)
-        .bind(owner, owner).all<Row>();
-      const calendars = groupRows.results.map(row => ({ ...row, calendar: JSON.parse(row.state) as Calendar }));
+        OR json_extract(s.state, '$.pending.candidate') = ?
+        OR EXISTS (SELECT 1 FROM json_each(s.state, '$.pending.candidates') WHERE value = ?)
+        ORDER BY id`).bind(owner, owner, owner).all<Row>();
+      const calendars = groupRows.results.map(row => ({ ...row, calendar: readCalendar(row) }));
       const needed = new Set(connections.results.map(row => row.owner));
       for (const { calendar } of calendars) {
         calendar.members.forEach(id => needed.add(id));
-        if (calendar.pending) needed.add(calendar.pending.candidate);
+        calendar.pending?.candidates.forEach(id => needed.add(id));
       }
       const ids = [...needed];
       const people = new Map<string, Person>([[owner, person(profile)]]);
@@ -178,8 +189,9 @@ export async function shareRequest(
         members: calendar.members.map(id => people.get(id)!),
         rule: calendar.rules[owner] ?? noSharing,
         waiting: calendar.pending ? {
-          candidate: people.get(calendar.pending.candidate)!,
-          names: [...calendar.members, calendar.pending.candidate]
+          candidate: people.get(calendar.pending.candidates[0])!,
+          candidates: calendar.pending.candidates.map(id => people.get(id)!),
+          names: [...calendar.members, ...calendar.pending.candidates]
             .filter(id => !calendar.pending!.accepted.includes(id)).map(id => people.get(id)!.name),
           canVote: !calendar.pending.accepted.includes(owner),
         } : undefined,
@@ -203,7 +215,7 @@ export async function shareRequest(
       }
       const row = await getGroup(url.searchParams.get("id") ?? "");
       if (!row) throw unavailable();
-      const calendar = JSON.parse(row.state) as Calendar;
+      const calendar = readCalendar(row);
       if (!calendar.members.includes(owner)) throw unavailable();
       const shared = await Promise.all(calendar.members.map(async member => {
         const rule = calendar.rules[member] ?? noSharing;
@@ -241,7 +253,7 @@ export async function shareRequest(
       ]);
       return reply({ ok: true });
     }
-    if (op === "friend-request" || op === "friend-reply" || op === "create" || op === "invite") {
+    if (op === "friend-request" || op === "friend-reply") {
       const code = normalizeCode(data.code);
       if (op === "friend-request") {
         if (!profile.name) throw new ShareError(400, "닉네임부터 정해 주세요.");
@@ -269,53 +281,72 @@ export async function shareRequest(
         }
         return reply({ ok: true });
       }
-      if (op === "friend-reply") {
-        if (typeof data.accept !== "boolean") throw invalid();
-        const result = await db.prepare(data.accept
-          ? "UPDATE share_friends SET accepted = 1 WHERE first = ? AND second = ? AND requester = ? AND accepted = 0"
-          : "DELETE FROM share_friends WHERE first = ? AND second = ? AND requester = ? AND accepted = 0")
-          .bind(first, second, target.owner).run();
-        if (!result.meta.changes) throw conflict();
-        return reply({ ok: true });
-      }
-      if ((await relation(owner, target.owner))?.accepted !== 1)
-        throw new ShareError(403, "친구를 맺은 계정만 초대할 수 있어요.");
-      if (op === "create") {
-        if (typeof data.title !== "string" || !data.title.trim() || data.title.length > 70) throw invalid();
-        const id = crypto.randomUUID();
-        const calendar: Calendar = { title: data.title.trim(), host: owner, members: [owner],
-          pending: { candidate: target.owner, accepted: [owner] }, rules: {} };
-        await db.prepare("INSERT INTO share_calendars(id, state) VALUES (?, ?)")
-          .bind(id, JSON.stringify(calendar)).run();
-        return reply({ id }, 201);
-      }
+      if (typeof data.accept !== "boolean") throw invalid();
+      const result = await db.prepare(data.accept
+        ? "UPDATE share_friends SET accepted = 1 WHERE first = ? AND second = ? AND requester = ? AND accepted = 0"
+        : "DELETE FROM share_friends WHERE first = ? AND second = ? AND requester = ? AND accepted = 0")
+        .bind(first, second, target.owner).run();
+      if (!result.meta.changes) throw conflict();
+      return reply({ ok: true });
+    }
+    async function invitees(members: string[]) {
+      const values = data.codes === undefined ? [data.code] : data.codes;
+      if (!Array.isArray(values) || !values.length || members.length + values.length > maxShareMembers)
+        throw new ShareError(400, "공유 캘린더는 최대 " + maxShareMembers + "명이 함께 쓸 수 있어요.");
+      const codes = [...new Set(values.map(normalizeCode))];
+      const marks = codes.map(() => "?").join(",");
+      const profiles = await db!.prepare(`SELECT owner, code FROM share_profiles WHERE name <> '' AND code IN (${marks})`)
+        .bind(...codes).all<{ owner: string; code: string }>();
+      const byCode = new Map(profiles.results.map(profile => [profile.code, profile.owner]));
+      const candidates = codes.flatMap(code => {
+        const id = byCode.get(code);
+        return id ? [id] : [];
+      });
+      if (candidates.length !== codes.length || candidates.some(id => members.includes(id)))
+        throw invalid();
+
+      const participants = [...members, ...candidates];
+      const slots = participants.map(() => "?").join(",");
+      const links = await db!.prepare(`SELECT first, second FROM share_friends WHERE accepted = 1
+        AND first IN (${slots}) AND second IN (${slots})`)
+        .bind(...participants, ...participants).all<{ first: string; second: string }>();
+      const friends = new Set(links.results.map(({ first, second }) => JSON.stringify([first, second])));
+      if (candidates.some(id => participants.some(other =>
+        other !== id && !friends.has(JSON.stringify(pair(id, other))))))
+        throw new ShareError(403, "초대할 친구는 다른 초대 대상과 기존 멤버 모두와 친구여야 해요.");
+      return candidates;
+    }
+    if (op === "create") {
+      if (typeof data.title !== "string" || !data.title.trim() || data.title.length > 70) throw invalid();
+      const candidates = await invitees([owner]);
+      const id = crypto.randomUUID();
+      const calendar: Calendar = { title: data.title.trim(), host: owner, members: [owner],
+        pending: { candidates, accepted: [owner] }, rules: {} };
+      await db.prepare("INSERT INTO share_calendars(id, state) VALUES (?, ?)")
+        .bind(id, JSON.stringify(calendar)).run();
+      return reply({ id }, 201);
     }
     if (typeof data.id !== "string" || !/^[a-f0-9-]{36}$/.test(data.id)) throw invalid();
     const row = await getGroup(data.id);
     if (!row) throw unavailable();
-    const calendar = JSON.parse(row.state) as Calendar;
+    const calendar = readCalendar(row);
     const member = calendar.members.includes(owner);
     const pending = calendar.pending;
-    if (!member && pending?.candidate !== owner) throw unavailable();
+    if (!member && !pending?.candidates.includes(owner)) throw unavailable();
     if (row.revision !== data.revision) throw conflict();
     if (op === "invite") {
-      if (!member || calendar.host !== owner || pending || calendar.members.length >= 12)
+      if (!member || calendar.host !== owner || pending || calendar.members.length >= maxShareMembers)
         throw new ShareError(403, "지금은 새 멤버를 초대할 수 없어요.");
-      const target = await profileBy("code", normalizeCode(data.code));
-      if (!target || calendar.members.includes(target.owner)) throw invalid();
-      const matches = await Promise.all(calendar.members.map(id => relation(id, target.owner)));
-      if (matches.some(row => row?.accepted !== 1))
-        throw new ShareError(403, "기존 멤버 모두와 친구인 사람만 초대할 수 있어요.");
-      calendar.pending = { candidate: target.owner, accepted: [owner] };
+      calendar.pending = { candidates: await invitees(calendar.members), accepted: [owner] };
     } else if (op === "vote" && pending && !pending.accepted.includes(owner)) {
       if (typeof data.accept !== "boolean") throw invalid();
-      if (!data.accept) delete calendar.pending;
-      else {
-        pending.accepted.push(owner);
-        if (pending.accepted.length === calendar.members.length + 1) {
-          calendar.members.push(pending.candidate);
-          delete calendar.pending;
-        }
+      if (data.accept) pending.accepted.push(owner);
+      else if (member) pending.candidates = [];
+      else pending.candidates = pending.candidates.filter(id => id !== owner);
+      if (!pending.candidates.length) delete calendar.pending;
+      else if ([...calendar.members, ...pending.candidates].every(id => pending.accepted.includes(id))) {
+        calendar.members.push(...pending.candidates);
+        delete calendar.pending;
       }
     } else if (op === "rule" && member) {
       calendar.rules[owner] = parseRule(data.rule);
