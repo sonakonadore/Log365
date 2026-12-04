@@ -1207,10 +1207,17 @@ dialog .colorchoices button i {
   font-size: 0.8125rem;
 }
 .share-panel .share-inline {
+  --share-field-height: 34px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 0.35rem;
+}
+.share-panel .share-inline > label {
+  margin-block-end: 0;
+}
+.share-panel .share-inline > label > input {
+  block-size: var(--share-field-height);
 }
 .share-panel button {
   justify-self: start;
@@ -1220,7 +1227,7 @@ dialog .colorchoices button i {
 }
 .share-panel .share-inline > button {
   inline-size: 2.75rem;
-  block-size: 34px;
+  block-size: var(--share-field-height);
   padding-inline: 0.35rem;
 }
 .share-panel .grid button { justify-self: stretch; padding: 4px; }
@@ -1279,7 +1286,7 @@ dialog .colorchoices button i {
   grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: calc(var(--code-gap) * (1 - var(--merge)));
   inline-size: calc(100% - 7 * var(--code-gap) * var(--merge));
-  min-block-size: 34px;
+  min-block-size: var(--share-field-height);
   margin-inline: auto;
   position: relative;
 }

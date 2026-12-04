@@ -235,6 +235,8 @@ export default function Home() {
       clean.searchParams.delete("google");
       history.replaceState(history.state, "", clean);
     }
+    const requestedView = tabs.find(tab => tab.view === params.get("view"));
+    if (requestedView) setView(requestedView.view);
     const requested = params.get("day");
     const initial = validDay(requested) ? requested : keyDate(new Date());
     setCalendarMonth(initial.slice(0, 7));
@@ -436,6 +438,9 @@ export default function Home() {
   const date = asDate(day),
     today = keyDate(new Date());
   const headingDate = view === "calendar" ? asDate(month + "-01") : date;
+  const signInHref = "/signin-with-chatgpt?" + new URLSearchParams({
+    return_to: "/?" + new URLSearchParams({ day, view }),
+  });
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
     .filter(r => !filter.length || filter.includes(r.data.color))
@@ -581,7 +586,7 @@ export default function Home() {
         {google.error && <p className="notice" role="alert">Google Calendar · {google.error} <button className="plain" onClick={()=>void google.refresh()}>새로고침</button></p>}
         {auth && (
           <p className="notice">
-            <a href="/signin-with-chatgpt?return_to=/" target="_top">
+            <a href={signInHref} target="_top">
               내 계정으로 로그인
             </a>
           </p>
@@ -795,9 +800,13 @@ export default function Home() {
         )}
         {!auth && view === "share" && <SharePage month={month} />}
         <div className="foot">
-          <button className="plain" onClick={() => {void refresh();void google.refresh();}}>
-            {status}
-          </button>
+          {auth ? (
+            <a className="plain" href={signInHref} target="_top">로그인이 필요합니다</a>
+          ) : (
+            <button className="plain" onClick={() => {void refresh();void google.refresh();}}>
+              {status}
+            </button>
+          )}
           <a className="privacy-link" href="/privacy">개인정보처리방침</a>
           <button className="plain" onClick={() => setHelp(true)}>
             키보드 단축키 <kbd>?</kbd>
