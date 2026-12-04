@@ -49,22 +49,38 @@ function monthShift(day: string, amount: number, fromMonth = day.slice(0, 7)) {
   );
   return keyDate(target);
 }
-function DailyDate({ date }: { date: Date }) {
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const sheet = "/daily-dates/" + String(month).padStart(2, "0") + ".webp";
-  const [loaded, setLoaded] = useState("");
-  const ready = loaded === sheet;
-  const position = (-5 * ((day - 1) % 4)) + "em " + (-1.25 * Math.floor((day - 1) / 4)) + "em";
+const dailyGlyphs = "0123456789/일월화수목금토";
+const dailyGlyphWidths = [
+  0.649, 0.524, 0.602, 0.571, 0.618, 0.571, 0.602, 0.539, 0.602, 0.602, 0.399,
+  1.008, 1.008, 1.008, 1.008, 1.008, 1.008, 1.008,
+];
+const dailyDateArt = "/daily-dates/compact.webp";
 
+function DailyDate({ date }: { date: Date }) {
+  const [ready, setReady] = useState(false);
+  const weekdayShort = weekday(date).slice(0, 1);
+  const shortDate = (date.getMonth() + 1) + "/" + date.getDate();
   return (
     <h2 className="dayhead">
-      <span className={ready ? "dayhead-label" : undefined}>{month}월 {day}일</span>
-      <img hidden alt="" key={sheet} src={sheet} onLoad={() => setLoaded(sheet)} />
-      {ready && <span aria-hidden="true" className="dayhead-art" style={{
-        maskImage: `url(${sheet})`, WebkitMaskImage: `url(${sheet})`,
-        maskPosition: position, WebkitMaskPosition: position,
-      }} />}
+      <time dateTime={keyDate(date)}>
+        <span className={ready ? "dayhead-label" : undefined}>{shortDate} {weekdayShort}</span>
+        <img hidden alt="" src={dailyDateArt} onLoad={() => setReady(true)} />
+        {ready && (
+          <span className="dayhead-art" aria-hidden="true">
+            {[...shortDate, " ", weekdayShort].map((glyph, i) => {
+              if (glyph === " ") return <span key={i} className="dayhead-space" />;
+              const index = dailyGlyphs.indexOf(glyph);
+              return (
+                <span key={i} className="dayhead-glyph" style={{
+                  width: dailyGlyphWidths[index] + "em",
+                  maskPosition: (-1.25 * index) + "em 0",
+                  WebkitMaskPosition: (-1.25 * index) + "em 0",
+                }} />
+              );
+            })}
+          </span>
+        )}
+      </time>
     </h2>
   );
 }
@@ -425,10 +441,7 @@ export default function Home() {
         a.data.time.localeCompare(b.data.time) ||
         a.data.title.localeCompare(b.data.title, "ko"),
     );
-  const daily = events.flatMap((r) => {
-    const range = occurrenceInRange(r.data, day, day);
-    return range ? [{ ...r, label: eventLabel(r.data), occurrenceDay: range.day }] : [];
-  });
+  const daily = events.filter(r => occurrenceInRange(r.data, day, day));
   const note = find("note-" + day)?.data;
   function goalSlots(period: string) {
     return Array.from({ length: period.length === 4 ? 12 : 7 }, (_, slot) => {
@@ -622,7 +635,6 @@ export default function Home() {
               <header className="daily-heading">
                 <p className="eyebrow">DAILY LOG</p>
                 <DailyDate date={date} />
-                <p className="weekday">{weekday(date)}</p>
               </header>
               <div className="sectionhead">
                 <h3 lang="en">Agenda</h3>
@@ -644,7 +656,7 @@ export default function Home() {
                     onClick={() => openEvent(r)}
                   >
                     <i style={{ backgroundColor: eventAccent(r) }} />
-                    <span><span className="agenda-date">{Number(r.occurrenceDay.slice(5, 7))}/{Number(r.occurrenceDay.slice(8))} </span>{r.label}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
+                    <span>{eventLabel(r.data)}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
                     {!r.data.time && <small className="all-day-label">종일</small>}
                   </button>
                 ))}

@@ -10,7 +10,7 @@ export const palette = [
   "#945FFC",
   "#CA63DA",
   "#FC79B3",
-  "#A5897C",
+  "#F7F7F6",
 ] as const;
 export const marks = ["", "✓", "△", "×"] as const;
 export const themeNames = {

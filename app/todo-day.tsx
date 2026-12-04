@@ -97,6 +97,42 @@ export function TodoDay({
               );
             })}
           </ul>
+          <form
+            className="task-entry"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!title.trim()) return;
+              const id = "todo-" + Date.now() + "-" + crypto.randomUUID();
+              void write(
+                () =>
+                  saveRecord(
+                    { id, version: 0 },
+                    {
+                      kind: "todo",
+                      day,
+                      title: title.trim(),
+                      mark: "",
+                    },
+                  ),
+                () => setTitles((prev) => ({ ...prev, [day]: "" })),
+              );
+            }}
+          >
+            <input
+              aria-label="새 할 일"
+              required
+              maxLength={160}
+              value={title}
+              disabled={!ready}
+              readOnly={busy}
+              onChange={(e) => setTitles({ ...titles, [day]: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.nativeEvent.isComposing)
+                  e.preventDefault();
+              }}
+            />
+            <button disabled={locked || !title.trim()}>추가</button>
+          </form>
         </section>
         <form
           onSubmit={(e) => {
@@ -156,42 +192,6 @@ export function TodoDay({
               </button>
             </div>
           )}
-        </form>
-        <form
-          className="task-entry"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!title.trim()) return;
-            const id = "todo-" + Date.now() + "-" + crypto.randomUUID();
-            void write(
-              () =>
-                saveRecord(
-                  { id, version: 0 },
-                  {
-                    kind: "todo",
-                    day,
-                    title: title.trim(),
-                    mark: "",
-                  },
-                ),
-              () => setTitles((prev) => ({ ...prev, [day]: "" })),
-            );
-          }}
-        >
-          <input
-            aria-label="새 할 일"
-            required
-            maxLength={160}
-            value={title}
-            disabled={!ready}
-            readOnly={busy}
-            onChange={(e) => setTitles({ ...titles, [day]: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.nativeEvent.isComposing)
-                e.preventDefault();
-            }}
-          />
-          <button disabled={locked || !title.trim()}>추가</button>
         </form>
       </div>
       {failure.day === day && failure.message && (

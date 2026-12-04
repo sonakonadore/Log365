@@ -149,22 +149,26 @@ main {
   border-bottom: 2px solid var(--ink);
   align-items: flex-end;
 }
-.eyebrow {
-  font-size: 0.76rem;
+.eyebrow,
+.week span,
+.daily-panel .sectionhead h3[lang="en"] {
   font-weight: 700;
   letter-spacing: 0.14em;
+}
+.eyebrow,
+.daily-panel .sectionhead h3[lang="en"] {
+  font-size: 0.76rem;
+}
+.eyebrow {
   margin: 0 0 0.5rem;
 }
 .eyebrow span {
   color: var(--muted);
   margin: 0 0.4rem;
 }
-.mast h1,
-.dayhead {
+.mast h1 {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: 400;
-}
-.mast h1 {
   font-size: clamp(3.4rem, 6.3vw, 6.8rem);
   line-height: 0.98;
   letter-spacing: -0.065em;
@@ -410,8 +414,12 @@ aside .eyebrow {
   margin: 0.3rem 0 0.8rem;
 }
 .dayhead {
+  margin-bottom: 0.65rem;
+  font-family: "Eulyoo1945", AppleMyungjo, "Noto Serif KR", serif;
   font-size: 1.45rem;
-  letter-spacing: -0.065em;
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 .dayhead-art { display: none; }
 @supports ((mask-image: url("")) or (-webkit-mask-image: url(""))) {
@@ -421,29 +429,25 @@ aside .eyebrow {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-    white-space: nowrap;
   }
   .dayhead-art {
-    display: block;
-    width: 5em;
-    max-width: 100%;
+    display: inline-flex;
+    vertical-align: top;
+  }
+  .dayhead-space { width: 0.25em; }
+  .dayhead-glyph {
     height: 1.25em;
     background-color: currentColor;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-size: 20em 10em;
-    mask-size: 20em 10em;
+    -webkit-mask: url("/daily-dates/compact.webp") no-repeat;
+    mask: url("/daily-dates/compact.webp") no-repeat;
+    -webkit-mask-size: 22.5em 1.25em;
+    mask-size: 22.5em 1.25em;
   }
 }
-.weekday,
 .muted,
 .note,
 .foot {
   color: var(--muted);
-}
-.weekday {
-  font-size: 0.92rem;
-  margin: 0.35rem 0 1.4rem;
 }
 .agenda > button {
   background-color: transparent;
@@ -740,7 +744,7 @@ kbd {
     display: none;
   }
   .week span {
-    padding: 0.45rem;
+    padding: 0.45rem 0.1rem;
     text-align: center;
   }
   .foot {
@@ -991,9 +995,8 @@ dialog .colorchoices button i {
 
 .todo-page {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  column-gap: clamp(1.5rem, 5vw, 5rem);
-  row-gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1.5rem;
   padding-top: 1.5rem;
 }
 .todo-page h2 {
@@ -1011,10 +1014,11 @@ dialog .colorchoices button i {
   align-items: center;
   gap: 0.35rem;
 }
-.task-entry {
-  grid-column: 1;
+.task-list:not(:empty) + .task-entry {
+  margin-top: 0.45rem;
 }
 .task-entry input {
+  min-width: 0;
   min-height: 1.875rem;
   margin: 0;
   padding: 0.25rem 0.5rem;
@@ -1067,11 +1071,6 @@ dialog .colorchoices button i {
   justify-content: flex-end;
   margin-top: 0.5rem;
 }
-@media (max-width: 650px) {
-  .todo-page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 430px) {
   .top {
     flex-wrap: wrap;
@@ -1107,7 +1106,6 @@ dialog .colorchoices button i {
 @media (min-width: 791px) {
   .spread { grid-template-columns: minmax(0, 1fr) clamp(195px, 20%, 255px); }
   .daily-panel { padding-inline: var(--panel-inset); }
-  .agenda-date { display: none; }
 }
 @media (max-width: 500px) {
   .view-toolbar {
