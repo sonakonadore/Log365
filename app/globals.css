@@ -818,8 +818,30 @@ kbd {
   background: color-mix(in srgb, var(--ink) 10%, var(--surface));
   box-shadow: inset 0 0 0 1px var(--control-border);
 }
-.chip[data-chip] {
+.chip[data-movable] {
   cursor: grab;
+  -webkit-touch-callout: none;
+}
+.grid[data-dragging] [data-day],
+.grid[data-dragging] .chip {
+  cursor: grabbing;
+}
+.calendar-drag-label {
+  position: fixed;
+  z-index: 9;
+  pointer-events: none;
+  transform: translate(10px, 12px);
+  max-inline-size: min(15rem, 53vw);
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--control-border);
+  border-inline-start-width: 4px;
+  border-radius: 5px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 14%);
+  font-size: 0.75rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .quick-event {
   --popover-top: clamp(8px, var(--anchor-top), max(8px, 100dvh - 515px));
@@ -1008,7 +1030,6 @@ dialog .colorchoices button i {
 }
 .task-entry,
 .task-list li,
-.task-marks,
 .memo-actions {
   display: flex;
   align-items: center;
@@ -1030,8 +1051,7 @@ dialog .colorchoices button i {
   padding: 0.25rem 0.625rem;
   font-size: 0.8125rem;
 }
-.task-entry button,
-.task-marks {
+.task-entry button {
   flex: none;
 }
 .task-list {
@@ -1040,21 +1060,50 @@ dialog .colorchoices button i {
   list-style: none;
 }
 .task-list li {
-  justify-content: space-between;
+  gap: 0.55rem;
   border-top: 1px solid var(--line);
   padding: 0.45rem 0;
 }
 .task-title {
+  min-width: 0;
   border: 0;
   background: transparent;
   text-align: left;
   padding-left: 0;
   overflow-wrap: anywhere;
 }
-.task-marks button {
+.task-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
   padding: 0;
   width: 34px;
   height: 34px;
+}
+.task-mark-trigger[data-marked],
+.task-mark-trigger[data-marked]:hover:enabled {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+.task-mark-positioner {
+  z-index: 10;
+}
+.task-mark-options {
+  display: flex;
+  gap: 0.25rem;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-mark-options {
+    transition: clip-path 150ms ease-out;
+    clip-path: inset(-12px -12px -12px -12px);
+  }
+  .task-mark-options[data-starting-style] {
+    clip-path: inset(-12px calc(100% - 34px) -12px -12px);
+  }
 }
 .todo-page textarea {
   font-size: 0.9rem;

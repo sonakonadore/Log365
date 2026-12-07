@@ -196,7 +196,7 @@ export function calendarDays(month: string) {
     shift(month + "-01", i - offset),
   );
 }
-function daysApart(from: string, to: string) {
+export function daysApart(from: string, to: string) {
   return (Date.parse(to) - Date.parse(from)) / 86400000;
 }
 

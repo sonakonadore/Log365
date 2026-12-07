@@ -8,15 +8,15 @@ import {
   type PointerEvent,
 } from "react";
 import {
+  daysApart,
   eventLabel,
   eventTime,
   movedEvent,
   occurrenceInRange,
-  type EventItem,
   type Recurrence,
   type Reminder,
 } from "../lib/diary";
-import { eventAccent, type DisplayEvent } from "../lib/google/events";
+import { eventAccent, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { EventColors, saveRecord, useEnterToSubmit } from "./editor";
 import { ReminderField } from "./reminder-fields";
 import { RepeatFields } from "./repeat-fields";
@@ -25,10 +25,13 @@ type Gesture = {
   pointer: number;
   start: string;
   over: string;
-  item?: EventItem;
+  item?: DisplayEvent;
+  x: number;
+  y: number;
+  hold?: number;
   dragged: boolean;
 };
-type EventMove = { item: EventItem; from: string; to: string };
+type EventMove = { item: DisplayEvent; from: string; to: string };
 type Draft = {
   id: string;
   day: string;
@@ -51,6 +54,7 @@ type Props = {
   onSelect: (day: string) => void;
   onEdit: (item: DisplayEvent) => void;
   onGoogleCreate?: (day: string, endDay: string) => void;
+  onGoogleMove: (event: GoogleEvent, days: number) => Promise<void>;
   onChanged: () => Promise<void>;
 };
 
@@ -64,6 +68,7 @@ export function MonthGrid({
   color,
   onSelect,
   onGoogleCreate,
+  onGoogleMove,
   onEdit,
   onChanged,
 }: Props) {
@@ -72,7 +77,9 @@ export function MonthGrid({
     [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingMove, setPendingMove] = useState<EventMove | null>(null);
+  const [moving, setMoving] = useState<{ item: DisplayEvent; x: number; y: number } | null>(null);
   const moveDialog = useRef<HTMLDialogElement>(null);
+  const moveLabel = useRef<HTMLSpanElement>(null);
   const enter = useEnterToSubmit();
   const gesture = useRef<Gesture | null>(null),
     suppressClick = useRef(false);
@@ -84,6 +91,17 @@ export function MonthGrid({
   const selectionFrame = useRef<HTMLSpanElement>(null);
   const previous = useRef({ day: "", month: "" });
   const selectedIndex = cells.indexOf(day);
+  useEffect(() => {
+    const element = grid.current;
+    function keepDrag(e: TouchEvent) {
+      if (gesture.current?.dragged && e.cancelable) e.preventDefault();
+    }
+    element?.addEventListener("touchmove", keepDrag, { passive: false });
+    return () => {
+      window.clearTimeout(gesture.current?.hold);
+      element?.removeEventListener("touchmove", keepDrag);
+    };
+  }, []);
   useLayoutEffect(() => {
     const cell = selectedCell.current;
     const frame = selectionFrame.current;
@@ -167,9 +185,9 @@ export function MonthGrid({
     }
   }
   function down(e: PointerEvent<HTMLButtonElement>, date: string) {
+    if (e.button === 0 && e.isPrimary) suppressClick.current = false;
     if (
       e.button !== 0 ||
-      e.pointerType === "touch" ||
       !e.isPrimary ||
       !ready ||
       busy
@@ -177,16 +195,35 @@ export function MonthGrid({
       return;
     const chip = (e.target as Element).closest<HTMLElement>("[data-chip]");
     const item = events.find(r => r.id === chip?.dataset.chip);
-    if (item?.google) return;
-    gesture.current = {
+    if ((chip && !chip.hasAttribute("data-movable")) ||
+        (e.pointerType === "touch" && !item)) return;
+    const next: Gesture = {
       pointer: e.pointerId,
       start: date,
       over: date,
       item,
+      x: e.clientX,
+      y: e.clientY,
       dragged: false,
     };
-    suppressClick.current = false;
+    gesture.current = next;
+    if (e.pointerType === "touch") {
+      next.hold = window.setTimeout(() => {
+        if (gesture.current === next) lift(next, next.x, next.y);
+      }, 350);
+      return;
+    }
     (e.target as Element).setPointerCapture(e.pointerId);
+  }
+  function lift(g: Gesture, x: number, y: number) {
+    g.dragged = true;
+    if (g.item) setMoving({ item: g.item, x, y });
+  }
+  function clearGesture() {
+    window.clearTimeout(gesture.current?.hold);
+    gesture.current = null;
+    setMoving(null);
+    setPreview(null);
   }
   function cellAt(e: PointerEvent) {
     const cell = document
@@ -197,8 +234,25 @@ export function MonthGrid({
   function move(e: PointerEvent) {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
+    if (!g.dragged && g.item) {
+      if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 7) return;
+      if (e.pointerType === "touch") {
+        clearGesture();
+        return;
+      }
+      lift(g, e.clientX, e.clientY);
+    }
+    if (moveLabel.current) {
+      moveLabel.current.style.left = e.clientX + "px";
+      moveLabel.current.style.top = e.clientY + "px";
+    }
     const next = cellAt(e);
-    if (!next || next === g.over) return;
+    if (!next) {
+      g.over = "";
+      setPreview(null);
+      return;
+    }
+    if (next === g.over) return;
     g.dragged = true;
     g.over = next;
     if (g.item) {
@@ -211,8 +265,8 @@ export function MonthGrid({
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
     const dest = cellAt(e);
-    gesture.current = null;
-    setPreview(null);
+    clearGesture();
+    if (e.pointerType === "touch" && !g.dragged) return;
     if (!g.dragged && (!dest || dest === g.start)) return;
     suppressClick.current = true;
     if (!dest || dest === g.start) return;
@@ -221,21 +275,27 @@ export function MonthGrid({
       return;
     }
     const change = { item: g.item, from: g.start, to: dest };
-    if (g.item.data.repeat) setPendingMove(change);
+    if (g.item.data.repeat || g.item.google?.recurringInstance) setPendingMove(change);
     else void saveMove(change);
   }
   async function saveMove({ item, from, to }: EventMove) {
     setBusy(true);
     setError("");
     try {
-      const range = occurrenceInRange(item.data, from, from);
-      await saveRecord(item, movedEvent(item.data, from, to, range?.day));
+      if (item.google) await onGoogleMove(item.google, daysApart(from, to));
+      else {
+        const range = occurrenceInRange(item.data, from, from);
+        await saveRecord(item, movedEvent(item.data, from, to, range?.day));
+      }
       onSelect(to);
     } catch (e) {
       setError(e instanceof Error ? e.message : "일정을 이동하지 못했습니다.");
     } finally {
-      await onChanged();
-      setBusy(false);
+      try {
+        await onChanged();
+      } finally {
+        setBusy(false);
+      }
     }
   }
   return (
@@ -243,17 +303,12 @@ export function MonthGrid({
       <div
         ref={grid}
         className="grid"
+        data-dragging={moving !== null || undefined}
         aria-label="날짜 선택"
         onPointerMove={move}
         onPointerUp={finish}
-        onPointerCancel={() => {
-          gesture.current = null;
-          setPreview(null);
-        }}
-        onLostPointerCapture={() => {
-          gesture.current = null;
-          setPreview(null);
-        }}
+        onPointerCancel={clearGesture}
+        onLostPointerCapture={clearGesture}
       >
         {cells.map((s) => {
           const entries = events.flatMap((r) => {
@@ -322,12 +377,15 @@ export function MonthGrid({
                 {entries.map((r, index) => {
                   const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
                   const label = eventLabel(r.data);
+                  const movable = !r.google || (!r.google.readOnly && !r.google.endTimeUnspecified);
                   return (
                     <span
                       className={multi ? "chip span-event" : "chip"}
                       data-extra={index >= 2 || undefined}
                       key={r.id}
                       data-chip={r.id}
+                      data-movable={movable || undefined}
+                      onContextMenu={movable ? (e) => e.preventDefault() : undefined}
                       title={
                         multi
                           ? label +
@@ -365,6 +423,16 @@ export function MonthGrid({
           />
         )}
       </div>
+      {moving && (
+        <span
+          ref={moveLabel}
+          className="calendar-drag-label"
+          aria-hidden="true"
+          style={{ left: moving.x, top: moving.y, borderInlineStartColor: eventAccent(moving.item) }}
+        >
+          {eventLabel(moving.item.data)}
+        </span>
+      )}
       {error && !draft && <p role="alert">{error}</p>}
       {pendingMove && (
         <dialog
@@ -376,7 +444,9 @@ export function MonthGrid({
           }}
         >
           <form method="dialog">
-            <h2 id="move-series-title">반복 일정 전체를 이동할까요?</h2>
+            <h2 id="move-series-title">
+              {pendingMove.item.google ? "반복 일정 중 이 회차만 이동할까요?" : "반복 일정 전체를 이동할까요?"}
+            </h2>
             <footer>
               <button lang="en" value="cancel">cancel</button>
               <button lang="en" className="primary" value="save" autoFocus>save</button>

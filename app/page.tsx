@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
-import { GoogleContext, GoogleEditor, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
+import { calendarApi, GoogleContext, GoogleEditor, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
 import { eventAccent, googleColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { Editor } from "./editor";
 import { CalendarViews } from "./calendar-views";
@@ -298,6 +298,23 @@ export default function Home() {
   }, [day, view]);
   const ready = !!query && loaded === query;
   const google = useGoogleCalendar(month, ready && !auth);
+  async function moveGoogle(event: GoogleEvent, days: number) {
+    const { calendarId, generation } = google.state;
+    if (event.calendarId !== calendarId || !generation)
+      throw new Error("연결된 캘린더가 바뀌었어요. 다시 시도해 주세요.");
+    try {
+      await calendarApi("", {
+        op: "update",
+        calendarId,
+        generation,
+        eventId: event.eventId,
+        etag: event.etag,
+        draft: { ...event, day: shift(event.day, days), endDay: shift(event.endDay, days) },
+      });
+    } finally {
+      await google.refresh();
+    }
+  }
   function openGoogle(start: string, end: string, event?: GoogleEvent, deleting = false) {
     const {calendarId, generation} = google.state;
     if (!calendarId || !generation) return;
@@ -606,6 +623,7 @@ export default function Home() {
                   onSelect={selectDay}
                   onEdit={openEvent}
                   onGoogleCreate={google.state.calendarId ? openGoogle : undefined}
+                  onGoogleMove={moveGoogle}
                   onChanged={refresh}
                 />
               </CalendarViews>

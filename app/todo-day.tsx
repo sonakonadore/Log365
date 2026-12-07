@@ -1,9 +1,61 @@
 "use client";
+import { Popover } from "@base-ui/react/popover";
 import { useState } from "react";
-import { marks, type Item } from "../lib/diary";
+import { marks, type Item, type Mark } from "../lib/diary";
 import { saveRecord } from "./editor";
 
 type Draft = { text: string; version: number };
+const markLabels: Record<Mark, string> = {
+  "": "표시 없음",
+  "✓": "완료",
+  "△": "부분 완료",
+  "×": "미완료",
+};
+
+function TaskMark({ title, value, locked, onChange }: {
+  title: string;
+  value: Mark;
+  locked: boolean;
+  onChange: (mark: Mark) => void;
+}) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        className="task-mark task-mark-trigger"
+        data-marked={value ? "" : undefined}
+        aria-label={`${title} 상태: ${markLabels[value]}`}
+        disabled={locked}
+      >
+        <span aria-hidden="true">{value}</span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          className="task-mark-positioner"
+          side="bottom"
+          align="start"
+          sideOffset={({ anchor }) => -anchor.height}
+          collisionAvoidance={{ side: "none", align: "none" }}
+        >
+          <Popover.Popup className="task-mark-options" aria-label={`${title} 상태 선택`}>
+            {marks.slice(1).map((mark) => (
+              <Popover.Close
+                key={mark}
+                className="task-mark"
+                aria-label={markLabels[mark]}
+                aria-pressed={value === mark}
+                disabled={locked}
+                onClick={() => onChange(value === mark ? "" : mark)}
+              >
+                <span aria-hidden="true">{mark}</span>
+              </Popover.Close>
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function TodoDay({
   day,
   items,
@@ -58,11 +110,17 @@ export function TodoDay({
         <section>
           <h2 lang="en">to-do</h2>
           <ul className="task-list">
-            {tasks.map((item) => {
+            {!hidden && tasks.map((item) => {
               const task = item.data;
               if (task.kind !== "todo") return null;
               return (
                 <li key={item.id}>
+                  <TaskMark
+                    title={task.title}
+                    value={task.mark}
+                    locked={locked}
+                    onChange={(mark) => void write(() => saveRecord(item, { ...task, mark }))}
+                  />
                   <button
                     className="task-title"
                     disabled={locked}
@@ -70,29 +128,6 @@ export function TodoDay({
                   >
                     {task.title}
                   </button>
-                  <div
-                    className="task-marks"
-                    role="group"
-                    aria-label={task.title + " 평가"}
-                  >
-                    {marks.slice(1).map((mark) => (
-                      <button
-                        key={mark}
-                        aria-pressed={task.mark === mark}
-                        disabled={locked}
-                        onClick={() =>
-                          void write(() =>
-                            saveRecord(item, {
-                              ...task,
-                              mark: task.mark === mark ? "" : mark,
-                            }),
-                          )
-                        }
-                      >
-                        {mark}
-                      </button>
-                    ))}
-                  </div>
                 </li>
               );
             })}
