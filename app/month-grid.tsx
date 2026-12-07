@@ -401,7 +401,7 @@ export function MonthGrid({
                           : undefined
                       }
                     >
-                      <i data-event-color={r.data.color} style={{ backgroundColor: eventAccent(r) }} />
+                      <i style={{ backgroundColor: eventAccent(r) }} />
                       <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
                     </span>
                   );

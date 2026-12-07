@@ -687,7 +687,7 @@ export default function Home() {
                     data-event={r.id}
                     onClick={() => openEvent(r)}
                   >
-                    <i data-event-color={r.data.color} style={{ backgroundColor: eventAccent(r) }} />
+                    <i style={{ backgroundColor: eventAccent(r) }} />
                     <span>{eventLabel(r.data)}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
                     {!r.data.time && <small className="all-day-label">종일</small>}
                   </button>
