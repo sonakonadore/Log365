@@ -1,8 +1,8 @@
-import { calendarDays, occurrenceInRange, palette, validMonth, type DiaryEvent } from "../diary.ts";
+import { calendarDays, occurrenceInRange, palette, validDay, validMonth, type DiaryEvent } from "../diary.ts";
 import { displayEvent, type GoogleEvent } from "../google/events.ts";
 import { getLink, configured, digest, hex, type CalendarEnv } from "../google/auth.ts";
 import { calendarRequest } from "../google/service.ts";
-import { maxShareMembers, noSharing, type Group, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
+import { groupDiaryTextLimit, maxShareMembers, noSharing, type Group, type GroupDiaryEntry, type Person, type Rule, type ShareEvent, type ShareState } from "./types.ts";
 
 type Profile = Person & { owner: string };
 type Pending = { candidates: string[]; accepted: string[] };
@@ -27,6 +27,7 @@ function readCalendar(row: Row): Calendar {
 type Action = {
   op?: string; code?: string; codes?: string[]; id?: string; title?: string; revision?: number;
   name?: string; accept?: boolean; rule?: Rule; key?: string; private?: boolean;
+  day?: string; text?: string; entryVersion?: string | null;
 };
 type LoadGoogle = (owner: string, month: string) => Promise<GoogleEvent[]>;
 
@@ -61,6 +62,8 @@ function normalizeCode(input: unknown) {
 const pair = (a: string, b: string) => [a, b].sort();
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+const diaryMember = `EXISTS (SELECT 1 FROM share_calendars g, json_each(g.state, '$.members') m
+  WHERE g.id = ? AND m.value = ?)`;
 
 function parseRule(rule: Rule | undefined): Rule {
   if (!rule) throw invalid();
@@ -205,6 +208,19 @@ export async function shareRequest(
         outgoing: matches(row => !row.accepted && row.requester === owner),
       } satisfies ShareState);
     }
+    if (!post && op === "diary") {
+      const id = url.searchParams.get("id") ?? "", day = url.searchParams.get("day");
+      if (!validDay(day)) throw invalid();
+      const row = await getGroup(id);
+      if (!row || !readCalendar(row).members.includes(owner)) throw unavailable();
+      const entries = await db.prepare(`SELECT p.name AS author, e.author = ? AS mine,
+          e.content AS text, e.version FROM group_diary_entries e
+        JOIN share_profiles p ON p.owner = e.author
+        WHERE e.group_id = ? AND e.day = ? AND ${diaryMember}
+        ORDER BY p.name COLLATE NOCASE, e.author`)
+        .bind(owner, id, day, id, owner).all<Omit<GroupDiaryEntry, "mine"> & { mine: number }>();
+      return reply(entries.results.map(entry => ({ ...entry, mine: Boolean(entry.mine) })));
+    }
     if (!post && (op === "mine" || op === "events")) {
       const month = url.searchParams.get("month");
       if (!validMonth(month)) throw invalid();
@@ -333,6 +349,32 @@ export async function shareRequest(
     const member = calendar.members.includes(owner);
     const pending = calendar.pending;
     if (!member && !pending?.candidates.includes(owner)) throw unavailable();
+    if (op === "diary-save" || op === "diary-delete") {
+      if (!member) throw unavailable();
+      const { day, entryVersion } = data;
+      if (!validDay(day) || (entryVersion !== null &&
+          (typeof entryVersion !== "string" || !/^[a-f0-9-]{36}$/.test(entryVersion)))) throw invalid();
+      const entry = [row.id, day, owner] as const;
+      const access = [row.id, owner] as const;
+      const match = `group_id = ? AND day = ? AND author = ? AND version = ? AND ${diaryMember}`;
+      if (op === "diary-delete") {
+        if (entryVersion === null) throw invalid();
+        const result = await db.prepare(`DELETE FROM group_diary_entries WHERE ${match}`)
+          .bind(...entry, entryVersion, ...access).run();
+        if (!result.meta.changes) throw conflict();
+        return reply({ ok: true });
+      }
+      const text = typeof data.text === "string" && data.text.length <= groupDiaryTextLimit ? data.text.trim() : "";
+      if (!text) throw invalid();
+      const version = crypto.randomUUID();
+      const result = entryVersion === null
+        ? await db.prepare(`INSERT OR IGNORE INTO group_diary_entries (group_id, day, author, content, version)
+            SELECT ?, ?, ?, ?, ? WHERE ${diaryMember}`).bind(...entry, text, version, ...access).run()
+        : await db.prepare(`UPDATE group_diary_entries SET content = ?, version = ? WHERE ${match}`)
+          .bind(text, version, ...entry, entryVersion, ...access).run();
+      if (!result.meta.changes) throw conflict();
+      return reply({ author: profile.name, mine: true, text, version } satisfies GroupDiaryEntry);
+    }
     if (row.revision !== data.revision) throw conflict();
     if (op === "invite") {
       if (!member || calendar.host !== owner || pending || calendar.members.length >= maxShareMembers)

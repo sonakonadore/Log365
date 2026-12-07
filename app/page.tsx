@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
-import { calendarApi, GoogleContext, GoogleEditor, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
+import { calendarApi, GoogleContext, GoogleEditor, GoogleWelcome, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
 import { eventAccent, googleColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { Editor } from "./editor";
 import { CalendarViews } from "./calendar-views";
@@ -37,7 +37,7 @@ const tabs = [
   { view: "calendar", label: "calendar", key: "1" },
   { view: "goals", label: "goals", key: "2" },
   { view: "todo", label: "to-do", key: "3" },
-  { view: "share", label: "share", key: "4" },
+  { view: "friends", label: "friends", key: "4" },
 ] as const;
 const weekday = (d: Date) => d.toLocaleDateString("ko-KR", { weekday: "long" });
 type EventEntry = Extract<Entry, { kind: "event" }>;
@@ -110,7 +110,7 @@ function Help({ close }: { close: () => void }) {
       </div>
       <dl>
         {[
-          ["1 / 2 / 3", "calendar / goals / to-do로 이동"],
+          ["1 / 2 / 3 / 4", "calendar / goals / to-do / friends로 이동"],
           ["← → / ↑ ↓", "선택한 날짜에서 하루 / 일주일 이동"],
           ["Page Up / Down", "달력에서 이전 달 / 다음 달"],
           ["Enter · C", "선택한 날짜에 일정 추가"],
@@ -235,10 +235,11 @@ export default function Home() {
       clean.searchParams.delete("google");
       history.replaceState(history.state, "", clean);
     }
-    const requestedView = tabs.find(tab => tab.view === params.get("view"));
+    const requested = params.get("view");
+    const requestedView = tabs.find(tab => tab.view === (requested === "share" ? "friends" : requested));
     if (requestedView) setView(requestedView.view);
-    const requested = params.get("day");
-    const initial = validDay(requested) ? requested : keyDate(new Date());
+    const requestedDay = params.get("day");
+    const initial = validDay(requestedDay) ? requestedDay : keyDate(new Date());
     setCalendarMonth(initial.slice(0, 7));
     setDay(initial);
   }, []);
@@ -550,14 +551,14 @@ export default function Home() {
         </div>
       </header>
       <main>
-        <div className={view === "share" ? "mast share-mast" : "mast"}>
+        <div className={view === "friends" ? "mast share-mast" : "mast"}>
           <div>
             <p className="eyebrow">
               {view === "todo"
                 ? weekday(date)
                 : view === "calendar"
                   ? "MONTHLY PLANNER"
-                  : view === "share" ? "SHARED CALENDARS" : "GOAL JOURNAL"}{" "}
+                  : view === "friends" ? "FRIENDS" : "GOAL JOURNAL"}{" "}
               <span>/</span> {year}
             </p>
             <h1>
@@ -835,7 +836,7 @@ export default function Home() {
             onChanged={refresh}
           />
         )}
-        {!auth && view === "share" && <SharePage month={month} />}
+        {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go} />}
         <div className="foot">
           {auth ? (
             <a className="plain" href={signInHref} target="_top">로그인이 필요합니다</a>
@@ -875,6 +876,8 @@ export default function Home() {
         edit("event-"+crypto.randomUUID(),{kind:"event",title:fields.title,day:fields.day,endDay:fields.endDay,time:fields.allDay?"":fields.start,color:googleColor(fields.colorId)?.filter ?? filter[0] ?? 0});
       }} />}
       {help && <Help close={() => setHelp(false)} />}
+      {!auth && <GoogleWelcome available={google.state.configured && !google.state.connected && !google.state.testing}
+        blocked={Boolean(editor || googleDraft || help)} />}
     </GoogleContext.Provider>
   );
 }

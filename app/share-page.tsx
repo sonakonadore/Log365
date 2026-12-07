@@ -1,10 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
 import { FriendCodeForm, OwnFriendCode } from "./friend-code-form";
-import { calendarDays, eventLabel, occurrenceInRange, palette } from "../lib/diary";
-import { maxShareMembers, type Group, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
+import { calendarDays, eventLabel, occurrenceInRange, palette, validDay } from "../lib/diary";
+import { groupDiaryTextLimit, maxShareMembers, type Group, type GroupDiaryEntry, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
 
 class ShareApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -84,7 +84,7 @@ function InviteFriends({ friends, busy, limit, newGroup = false, submit }: {
         form.reset();
       }
     }}>
-      {newGroup && <label>공유 캘린더 이름<input name="title" required maxLength={70} /></label>}
+      {newGroup && <label>그룹 이름<input name="title" required maxLength={70} /></label>}
       <fieldset className="share-friend-picker" disabled={busy}>
         <legend>초대할 친구</legend>
         <div className="share-friend-options">
@@ -101,7 +101,7 @@ function InviteFriends({ friends, busy, limit, newGroup = false, submit }: {
         </div>
       </fieldset>
       <button disabled={busy || !codes.length}>
-        {newGroup ? "일정 공유 신청" : "친구 초대"}{codes.length > 0 && ` (${codes.length})`}
+        {newGroup ? "그룹 초대 보내기" : "친구 초대"}{codes.length > 0 && ` (${codes.length})`}
       </button>
     </form>
   );
@@ -202,9 +202,100 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
   );
 }
 
-export function SharePage({ month }: { month: string }) {
+function GroupDiary({ groupId, day, update, selectDay }: {
+  groupId: string;
+  day: string;
+  update: number;
+  selectDay: (day: string) => void;
+}) {
+  const [entries, setEntries] = useState<GroupDiaryEntry[]>();
+  const [draft, setDraft] = useState<{ text: string; version: string | null }>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const activeRead = useRef<AbortController | null>(null);
+  const mine = entries?.find(entry => entry.mine);
+  useEffect(() => {
+    if (busy) return;
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const params = new URLSearchParams({ op: "diary", id: groupId, day });
+    void shareApi<GroupDiaryEntry[]>("?" + params, undefined, controller.signal)
+      .then(next => { if (!controller.signal.aborted) setEntries(next); })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        if (err instanceof ShareApiError && [401, 404].includes(err.status)) setEntries(undefined);
+        setError(err instanceof Error ? err.message : "글을 불러오지 못했어요.");
+      });
+    return () => controller.abort();
+  }, [busy, groupId, day, update, reload]);
+
+  async function write(post: { text?: string; version: string | null }, deleting = false) {
+    if (busy) return;
+    activeRead.current?.abort();
+    setError("");
+    setBusy(true);
+    try {
+      if (deleting) {
+        await shareApi("", { op: "diary-delete", id: groupId, day, entryVersion: post.version });
+        setEntries(previous => previous?.filter(entry => !entry.mine));
+      } else {
+        const saved = await shareApi<GroupDiaryEntry>("", { op: "diary-save", id: groupId, day, entryVersion: post.version, text: post.text });
+        setEntries(previous => [...(previous ?? []).filter(entry => !entry.mine), saved]);
+      }
+      setDraft(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "글을 저장하지 못했어요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="group-diary" aria-label="그룹 다이어리">
+      <label className="group-diary-date">날짜 <input type="date" value={day} disabled={busy}
+        onChange={event => {
+          const next = event.currentTarget.value;
+          if (validDay(next) && next !== day && (!draft?.text.trim() || window.confirm("작성 중인 글을 닫고 날짜를 바꿀까요?"))) selectDay(next);
+        }} /></label>
+      {error && <p className="muted" role="alert">{error} <button type="button" onClick={() => { setError(""); setReload(value => value + 1); }}>다시 불러오기</button></p>}
+      {!entries && !error && <p className="muted" role="status">글을 불러오는 중…</p>}
+      {entries?.length === 0 && <p className="muted">이날에 올라온 글이 없어요.</p>}
+      {entries?.map(entry => (
+        <article className="group-diary-entry" key={entry.version}>
+          <header><h3>{entry.author}</h3>
+            {entry.mine && !draft && <div className="share-actions">
+              <button type="button" disabled={busy} onClick={() => setDraft(entry)}>수정</button>
+              <button type="button" disabled={busy} onClick={() => {
+                if (window.confirm("내 그룹 다이어리 글을 삭제할까요?")) void write(entry, true);
+              }}>삭제</button>
+            </div>}
+          </header>
+          <p>{entry.text}</p>
+        </article>
+      ))}
+      {entries && (!mine || draft) && (
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (draft?.text.trim()) void write(draft);
+        }}>
+          <label htmlFor="group-diary-text">내 글</label>
+          <textarea id="group-diary-text" value={draft?.text ?? ""} maxLength={groupDiaryTextLimit} rows={4}
+            disabled={busy} onChange={event => setDraft({ text: event.currentTarget.value, version: draft?.version ?? null })} />
+          <div className="share-actions">
+            {draft && <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>cancel</button>}
+            <button type="submit" disabled={busy || !draft?.text.trim()}>{mine ? "save" : "그룹에 올리기"}</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+export function SharePage({ month, day, selectDay }: { month: string; day: string; selectDay: (day: string) => void }) {
   const [state, setState] = useState<ShareState>();
   const [selected, setSelected] = useState("");
+  const [section, setSection] = useState<"calendar" | "diary">("calendar");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copy, setCopy] = useState(false);
@@ -235,7 +326,7 @@ export function SharePage({ month }: { month: string }) {
     };
   }, [refresh]);
   useEffect(() => {
-    if (!group?.member) return;
+    if (section !== "calendar" || !group?.member) return;
     const controller = new AbortController();
     void Promise.all([
       shareApi<ShareEvent[]>("?" + new URLSearchParams({ op: "events", month, id: group.id }), undefined, controller.signal),
@@ -247,7 +338,7 @@ export function SharePage({ month }: { month: string }) {
       }
     });
     return () => controller.abort();
-  }, [group?.id, group?.member, key, month, update]);
+  }, [group?.id, group?.member, key, month, section, update]);
 
   async function act(body: object, onDone?: (value: { id?: string }) => void) {
     if (busy) return false;
@@ -273,51 +364,80 @@ export function SharePage({ month }: { month: string }) {
     <div className="share-page">
       {error && <p role="alert" className="notice">{error}</p>}
       {!state ? <p className="muted">공유를 불러오는 중…</p> : <>
-        <section className="share-panel glass-panel" aria-labelledby="share-friends-title">
-          <h2 id="share-friends-title" lang="en">Be Friends!</h2>
-          <form className="share-inline" onSubmit={event => {
-            event.preventDefault();
-            void act({ op: "profile", name: new FormData(event.currentTarget).get("share-nickname") });
-          }}>
-            <label><span lang="en">my name</span><input name="share-nickname" autoComplete="off" key={state.me.name} defaultValue={state.me.name} required maxLength={24} /></label>
-            <button disabled={busy}>저장</button>
-          </form>
-          {!state.me.name ? <small className="muted">닉네임을 정하면 친구 코드가 표시돼요.</small> : <>
-            <div className="share-inline">
-              <OwnFriendCode code={state.me.code} />
-              <button type="button" onClick={async () => {
-                try { await navigator.clipboard.writeText(state.me.code); setCopy(true); }
-                catch { setError("친구 코드 칸에서 직접 복사해 주세요."); }
-              }}>복사</button>
-              <span className="friend-code-announcement" role="status">
-                {copy ? "친구 코드를 클립보드에 복사했어요." : ""}
-              </span>
+        <aside className="share-sidebar">
+          <details className="share-panel glass-panel share-friends" open>
+            <summary lang="en">Friends</summary>
+            <div className="share-friends-content">
+              {state.friends.length > 0 ? <ul className="share-list friends-list">
+                {state.friends.map(friend => <li key={friend.code}>{friend.name}</li>)}
+              </ul> : <p className="muted">등록된 친구가 없어요.</p>}
+              {(state.incoming.length > 0 || state.outgoing.length > 0) && <ul className="share-list" aria-label="친구 신청">
+                {state.incoming.map(friend => <li key={friend.code}>
+                  <span>{friend.name} · 받은 신청</span>
+                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: true })}>수락</button>
+                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: false })}>거절</button>
+                </li>)}
+                {state.outgoing.map(friend => <li key={friend.code}>{friend.name} · 수락 대기</li>)}
+              </ul>}
+              <details className="share-friends share-subtoggle">
+                <summary lang="en">Be Friends!</summary>
+                <div className="share-friends-content">
+                  <form className="share-inline" onSubmit={event => {
+                    event.preventDefault();
+                    void act({ op: "profile", name: new FormData(event.currentTarget).get("share-nickname") });
+                  }}>
+                    <label><span lang="en">my name</span><input name="share-nickname" autoComplete="off" key={state.me.name} defaultValue={state.me.name} required maxLength={24} /></label>
+                    <button disabled={busy}>저장</button>
+                  </form>
+                  {!state.me.name ? <small className="muted">닉네임을 정하면 친구 코드가 표시돼요.</small> : <>
+                    <div className="share-inline">
+                      <OwnFriendCode code={state.me.code} />
+                      <button type="button" onClick={async () => {
+                        try { await navigator.clipboard.writeText(state.me.code); setCopy(true); }
+                        catch { setError("친구 코드 칸에서 직접 복사해 주세요."); }
+                      }}>복사</button>
+                      <span className="friend-code-announcement" role="status">
+                        {copy ? "친구 코드를 클립보드에 복사했어요." : ""}
+                      </span>
+                    </div>
+                    <FriendCodeForm busy={busy} submit={code => act({ op: "friend-request", code })} />
+                  </>}
+                </div>
+              </details>
             </div>
-            <FriendCodeForm busy={busy} submit={code => act({ op: "friend-request", code })} />
-          </>}
-          <ul className="share-list">
-            {state.incoming.map(friend => <li key={friend.code}>
-              <span>{friend.name} · 받은 신청</span>
-              <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: true })}>수락</button>
-              <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: false })}>거절</button>
-            </li>)}
-            {state.outgoing.map(friend => <li key={friend.code}>{friend.name} · 수락 대기</li>)}
-            {state.friends.map(friend => <li key={friend.code}>{friend.name}</li>)}
-          </ul>
-          {state.friends.length > 0 && (
-            <InviteFriends friends={state.friends} busy={busy} limit={maxShareMembers - 1} newGroup
-              submit={(codes, title) => act({ op: "create", codes, title }, ({ id }) => { if (id) setSelected(id); })} />
-          )}
-        </section>
-        <section className="share-panel glass-panel" aria-label="공유 캘린더">
-          <h2>공유 캘린더</h2>
+          </details>
+          <details className="share-panel glass-panel share-friends" open>
+            <summary lang="en">Groups</summary>
+            <div className="share-friends-content">
+              {state.groups.length > 0 && <ul className="share-group-list" aria-label="그룹 목록">
+                {state.groups.map(item => <li key={item.id}>
+                  <button type="button" aria-pressed={item.id === group?.id} onClick={() => setSelected(item.id)}>
+                    <span>{item.title}</span>
+                    {!item.member && <small>초대</small>}
+                  </button>
+                </li>)}
+              </ul>}
+              <details className="share-friends share-subtoggle">
+                <summary lang="en">Create a group</summary>
+                {state.friends.length > 0
+                  ? <InviteFriends friends={state.friends} busy={busy} limit={maxShareMembers - 1} newGroup
+                    submit={(codes, title) => act({ op: "create", codes, title }, ({ id }) => { if (id) setSelected(id); })} />
+                  : <p className="muted">친구를 먼저 추가해 주세요.</p>}
+              </details>
+            </div>
+          </details>
+        </aside>
+        <section className="share-panel glass-panel" aria-label="공유 그룹 보기">
+          <div className="friends-views" role="group" aria-label="공유 그룹 보기 방식" lang="en">
+            {(["calendar", "diary"] as const).map(view => (
+              <button key={view} type="button" aria-pressed={section === view} onClick={() => setSection(view)}>{view}</button>
+            ))}
+          </div>
           {group ? <>
-            <ShareSelect title="공유 캘린더 선택" value={group.id} onChange={setSelected}
-              options={state.groups.map(group => ({ value: group.id, label: group.title }))} />
             <p className="muted">{group.members.map(member => member.name).join(" · ")}</p>
             {group.waiting && <section className="share-invite">
               <p>{(group.waiting.candidates ?? [group.waiting.candidate]).map(person => person.name).join(" · ")} 님 초대</p>
-              <p className="muted">{group.member ? "합류 후 새 멤버에게도 내 공유 범위 " + scopes[group.rule.scope] + " 설정이 적용돼요." : "참여한 뒤 공유할 내 일정을 고를 수 있어요."}</p>
+              <p className="muted">{group.member ? "합류한 멤버는 기존 그룹 다이어리를 볼 수 있고, 내 일정 공유 범위 설정이 적용돼요." : "참여하면 그룹 다이어리를 볼 수 있고, 내 일정의 공유 범위를 직접 고를 수 있어요."}</p>
               <small className="muted">{group.waiting.names.join(" · ")} 동의 대기</small>
               {group.waiting.canVote && <div className="share-actions">
                 <button disabled={busy} onClick={() => void inGroup("vote", { accept: true })}>공유 동의</button>
@@ -330,16 +450,18 @@ export function SharePage({ month }: { month: string }) {
                   limit={maxShareMembers - group.members.length}
                   submit={codes => inGroup("invite", { codes }) ?? Promise.resolve(false)} />
               )}
-              <ScopeForm key={group.id} group={group} busy={busy} entries={events?.key === key ? events.mine : []}
-                save={rule => inGroup("rule", { rule }) ?? Promise.resolve(false)}
-                changePrivacy={entry => void act({ op: "private", key: entry.key, private: !entry.private })} />
-              <SharedMonth month={month} entries={events?.key === key ? events.shared : []} />
+              {section === "calendar" ? <>
+                <ScopeForm key={group.id} group={group} busy={busy} entries={events?.key === key ? events.mine : []}
+                  save={rule => inGroup("rule", { rule }) ?? Promise.resolve(false)}
+                  changePrivacy={entry => void act({ op: "private", key: entry.key, private: !entry.private })} />
+                <SharedMonth month={month} entries={events?.key === key ? events.shared : []} />
+              </> : <GroupDiary key={group.id + day} groupId={group.id} day={day} update={update} selectDay={selectDay} />}
               <button type="button" disabled={busy} onClick={() => {
-                const prompt = group.host ? "이 공유 캘린더를 닫을까요?" : "이 공유 캘린더에서 나갈까요?";
+                const prompt = group.host ? "그룹을 닫으면 그룹 다이어리의 글도 삭제돼요. 닫을까요?" : "그룹에서 나갈까요? 내가 올린 글은 그룹에 남아요.";
                 if (window.confirm(prompt)) void inGroup("leave");
               }}>{group.host ? "공유 종료" : "나가기"}</button>
             </>}
-          </> : <p className="muted">친구에게 일정 공유를 신청하면 여기에 표시돼요.</p>}
+          </> : <p className="muted">그룹을 만들면 친구와 일정과 다이어리를 공유할 수 있어요.</p>}
         </section>
       </>}
     </div>

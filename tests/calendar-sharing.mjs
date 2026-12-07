@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { shareRequest } from "../lib/share/service.ts";
 
 const sql = new DatabaseSync(":memory:");
-for (const file of ["0000_free_cobalt_man", "0003_calendar_sharing", "0004_short_friend_codes"])
+for (const file of ["0000_free_cobalt_man", "0001_event_reminders", "0002_google_calendar_connection",
+  "0003_calendar_sharing", "0004_short_friend_codes", "0005_group_diary_and_google_welcome"])
   sql.exec(readFileSync(new URL("../drizzle/" + file + ".sql", import.meta.url), "utf8"));
 const DB = { batch: async (statements) => Promise.all(statements.map(statement => statement.run())), prepare(query) {
   return { bind(...params) {
@@ -144,9 +145,35 @@ await apply("f", id, "vote", { accept: true });
 assert.equal((await state("f")).groups.find(group => group.id === id).members.length, 5);
 assert.deepEqual(await titles("e"), ["바뀐 원본", "빨간 일정"]);
 
+const diary = (groupId, day = work.day) => "?" + new URLSearchParams({ op: "diary", id: groupId, day });
+const post = { op: "diary-save", id, day: work.day, text: "함께 쓴 기록", entryVersion: null };
+assert.deepEqual(await value(request("a", diary(id))), []);
+assert.equal((await request(null, diary(id))).status, 401);
+assert.equal((await request("d", diary(id))).status, 404);
+assert.equal((await request("d", "", post)).status, 404);
+assert.equal((await request("a", "", { ...post, day: "2026-02-30" })).status, 400);
+const [firstEntry, secondEntry] = await Promise.all([act("a", post), act("b", { ...post, text: "친구의 글" })]);
+const peerEntries = await value(request("c", diary(id)));
+assert.deepEqual(peerEntries.map(entry => entry.text).sort(), ["친구의 글", "함께 쓴 기록"].sort());
+assert(peerEntries.every(entry => !entry.mine));
+assert.equal((await request("c", "", { ...post, op: "diary-delete", entryVersion: firstEntry.version })).status, 409);
+assert.deepEqual(await value(request("a", diary(batch))), []);
+assert.deepEqual(await value(request("a", diary(id, "2026-12-05"))), []);
+assert.equal((await request("a", "", post)).status, 409);
+const updatedEntry = await act("a", { ...post, entryVersion: firstEntry.version, text: "글 수정" });
+assert.equal((await request("a", "", { ...post, entryVersion: firstEntry.version })).status, 409);
+await act("a", { ...post, op: "diary-delete", entryVersion: updatedEntry.version });
+assert.deepEqual(await value(request("b", diary(id))), [secondEntry]);
+
 await apply("b", id, "leave");
 assert.equal((await request("b", events(id))).status, 404);
+assert.equal((await request("b", diary(id))).status, 404);
+assert.equal((await request("b", "", { ...post, op: "diary-delete", entryVersion: secondEntry.version })).status, 404);
+assert.equal((await value(request("a", diary(id))))[0].text, secondEntry.text);
 await apply("a", id, "leave");
 assert.equal((await request("c", events(id))).status, 404);
+assert.equal((await request("c", diary(id))).status, 404);
+assert.equal(sql.prepare("SELECT count(*) AS count FROM group_diary_entries").get().count, 0);
 assert.equal(sql.prepare("SELECT count(*) AS count FROM diary_records").get().count, 3);
 console.log("PASS batch creation/invites, legacy proposals, eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");
+console.log("PASS group diary isolation, concurrent authors, version conflicts, and membership changes");

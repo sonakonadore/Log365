@@ -8,12 +8,10 @@ import { scopes } from "../lib/google/auth.ts";
 import { displayEvent, projectEvent, windowFor } from "../lib/google/events.ts";
 
 const sql = new DatabaseSync(":memory:");
-sql.exec(
-  readFileSync(
-    new URL("../drizzle/0002_google_calendar_connection.sql", import.meta.url),
-    "utf8",
-  ),
-);
+for (const name of ["0000_free_cobalt_man", "0001_event_reminders", "0002_google_calendar_connection", "0003_calendar_sharing"])
+  sql.exec(readFileSync(new URL(`../drizzle/${name}.sql`, import.meta.url), "utf8"));
+sql.exec("INSERT INTO diary_records VALUES ('returning', 'settings', 'settings', '{}', 1)");
+sql.exec(readFileSync(new URL("../drizzle/0005_group_diary_and_google_welcome.sql", import.meta.url), "utf8"));
 class Statement {
   constructor(sqlText, values = []) {
     this.q = sql.prepare(sqlText);
@@ -372,7 +370,15 @@ assert.deepEqual(
 );
 await val(change("delete", current));
 assert.equal(events.size, 0);
+assert.deepEqual(await val(req("newcomer", "welcome", {})), { show: false });
 env.GOOGLE_CALENDAR_MODE = "live";
+assert.equal((await req(null, "welcome", {})).status, 401);
+assert.deepEqual(await val(req("returning", "welcome", {})), { show: false });
+assert.deepEqual(await val(req("owner", "welcome", {})), { show: false });
+const welcome = await Promise.all([val(req("newcomer", "welcome", {})), val(req("newcomer", "welcome", {}))]);
+assert.equal(welcome.filter(result => result.show).length, 1);
+assert.deepEqual(await val(req("newcomer", "welcome", {})), { show: false });
+assert.deepEqual(await val(req("another-newcomer", "welcome", {})), { show: true });
 assert.deepEqual(await val(req("owner", "?op=calendars")), [
   { id: calendarId, name: "Test only" },
 ]);

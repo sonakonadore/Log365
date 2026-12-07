@@ -121,6 +121,48 @@ export function useGoogleCalendar(month: string, enabled: boolean) {
 export const GoogleContext = createContext<ReturnType<
   typeof useGoogleCalendar
 > | null>(null);
+export function GoogleWelcome({ available, blocked }: { available: boolean; blocked: boolean }) {
+  const checked = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!available || blocked || checked.current) return;
+    checked.current = true;
+    void calendarApi<{ show: boolean }>("", { op: "welcome" })
+      .then(result => setOpen(result.show))
+      .catch(() => { checked.current = false; });
+  }, [available, blocked]);
+  const visible = available && !blocked && open;
+  useEffect(() => {
+    if (visible) dialog.current?.showModal();
+  }, [visible]);
+  if (!visible) return null;
+  return (
+    <dialog ref={dialog} aria-labelledby="google-welcome-title" aria-describedby="google-welcome-description"
+      onCancel={event => { event.preventDefault(); if (!busy) setOpen(false); }}>
+      <h2 id="google-welcome-title">Google Calendar를 연결할까요?</h2>
+      <p id="google-welcome-description">연결하면 Google 일정을 Log365에서 보고 편집할 수 있어요. 나중에 설정에서도 연결할 수 있어요.</p>
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        <button type="button" autoFocus disabled={busy} onClick={() => setOpen(false)}>나중에</button>
+        <button type="button" className="primary" disabled={busy} onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            const { url } = await calendarApi<{ url: string }>("", { op: "connect" });
+            window.location.assign(url);
+          } catch (err) {
+            setError(message(err));
+            setBusy(false);
+          }
+        }}>Google 연결</button>
+      </footer>
+    </dialog>
+  );
+}
+
 export function GoogleSettings() {
   const google = useContext(GoogleContext)!;
   const { state, refresh } = google;

@@ -81,6 +81,18 @@ export const shareCalendars = sqliteTable("share_calendars", {
   state: text("state").notNull(),
 });
 
+export const groupDiaryEntries = sqliteTable("group_diary_entries", {
+  groupId: text("group_id").notNull().references(() => shareCalendars.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  author: text("author").notNull(),
+  content: text("content").notNull(),
+  version: text("version").notNull(),
+}, (t) => [primaryKey({ columns: [t.groupId, t.day, t.author] })]);
+
+export const googleCalendarWelcome = sqliteTable("google_calendar_welcome", {
+  owner: text("owner").primaryKey().notNull(),
+});
+
 export const sharePrivateEvents = sqliteTable("share_private_events", {
   owner: text("owner").notNull(),
   event: text("event").notNull(),

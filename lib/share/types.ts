@@ -27,5 +27,12 @@ export type ShareEvent = {
   private?: boolean;
   data: Pick<DiaryEvent, "kind" | "day" | "endDay" | "time" | "title" | "color" | "repeat">;
 };
+export type GroupDiaryEntry = {
+  author: string;
+  mine: boolean;
+  text: string;
+  version: string;
+};
+export const groupDiaryTextLimit = 6000;
 export const maxShareMembers = 12;
 export const noSharing: Rule = { scope: "none", colors: [], events: [] };

@@ -64,17 +64,18 @@
   --selection-fill: #635b54;
 }
 [data-theme="cold-black"] {
-  --canvas: #111418;
-  --surface: #1b2026;
-  --ink: var(--pale-white);
-  --muted: #b9c2cc;
-  --line: #3b434c;
-  --wash: #2c333c;
-  --charcoal: #0c0f13;
-  --band-bg: var(--pale-white);
-  --hover: #343c47;
-  --outside: #98a3af;
-  --control-border: #626e7b;
-  --glass-edge: #363d46;
-  --selection-fill: #2b333d;
+  --canvas: #000;
+  --surface: #151515;
+  --ink: #f9f9f9;
+  --muted: #bfbfbf;
+  --line: #3e3e3e;
+  --wash: #2d2d2d;
+  --charcoal: #0d0d0d;
+  --band-bg: var(--ink);
+  --hover: #363636;
+  --outside: #a3a3a3;
+  --control-border: #6c6c6c;
+  --glass-edge: #383838;
+  --selection-fill: #303030;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='m1 1 4 4 4-4' fill='none' stroke='%23d5d5d5' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }

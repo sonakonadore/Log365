@@ -1244,6 +1244,71 @@ dialog .colorchoices button i {
   gap: 0.65rem;
 }
 .share-panel h2, .share-panel h3 { font-size: 0.875rem; }
+.share-sidebar, .share-friends-content {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.share-friends > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  list-style: none;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.share-friends > summary::-webkit-details-marker { display: none; }
+.share-friends > summary::after {
+  content: "";
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin-inline-end: 0.25rem;
+}
+.share-friends[open] > summary::after { transform: rotate(225deg); }
+.share-friends[open] > :not(summary) { margin-block-start: 0.55rem; }
+.share-subtoggle > summary { font-weight: 600; color: var(--muted); }
+.friends-list li { font-size: 0.9375rem; }
+.share-group-list { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.share-group-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  width: 100%;
+  background: transparent;
+  border-color: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.share-group-list button:hover:enabled,
+.share-group-list button[aria-pressed="true"]:not([data-day]) {
+  background: var(--wash);
+  border-color: transparent;
+  color: var(--ink);
+}
+.share-group-list button[aria-pressed="true"] { font-weight: 700; }
+.share-group-list small { color: var(--muted); }
+.friends-views {
+  display: flex;
+  gap: 0.4rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.friends-views button[aria-pressed="true"] {
+  background: var(--band-bg);
+  border-color: var(--band-bg);
+  color: var(--band-ink);
+}
+.group-diary { display: grid; gap: 0.75rem; }
+.group-diary-date { justify-self: start; margin: 0; }
+.group-diary-entry { border-bottom: 1px solid var(--line); padding-block-end: 0.6rem; }
+.group-diary-entry header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.group-diary-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-diary textarea { margin: 0; line-height: 1.5; }
 .share-panel form, .share-rule, .share-invite {
   display: grid;
   gap: 0.5rem;
@@ -1303,6 +1368,7 @@ dialog .colorchoices button i {
 
 @media (max-width: 500px) {
   .share-panel input:not([type="checkbox"]) { font-size: 1rem; }
+  .group-diary textarea { font-size: 1rem; }
   .share-panel .grid button { padding: 2px; }
 }
 

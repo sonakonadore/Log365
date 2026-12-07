@@ -188,6 +188,15 @@ async function run(
         link?.calendar && permitted(e, link.calendar) ? link.calendar : null,
       testing,
     });
+  if (post && data.op === "welcome") {
+    if (testing || link) return json({ show: false });
+    const claim = await e.DB!.prepare(`INSERT OR IGNORE INTO google_calendar_welcome (owner)
+      SELECT ? WHERE NOT EXISTS (SELECT 1 FROM diary_records WHERE owner = ?)
+        AND NOT EXISTS (SELECT 1 FROM share_profiles WHERE owner = ? AND name <> '')
+        AND NOT EXISTS (SELECT 1 FROM push_devices WHERE owner = ?)`)
+      .bind(owner, owner, owner, owner).run();
+    return json({ show: Boolean(claim.meta.changes) });
+  }
   if (post && data.op === "connect") {
     const nonce = crypto.randomUUID();
     const response = json({ url: await begin(e, owner, nonce) });
