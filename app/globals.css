@@ -1111,16 +1111,20 @@ dialog .colorchoices button i {
   }
 }
 .todo-page textarea {
-  --memo-line-height: 2.15rem;
+  --memo-line-height: 36px;
   font-size: calc(0.9rem + 1pt);
   line-height: var(--memo-line-height);
   padding: 0 0.5rem;
-  background: repeating-linear-gradient(
-    var(--surface) 0,
-    var(--surface) calc(var(--memo-line-height) - 1px),
-    var(--line) calc(var(--memo-line-height) - 1px),
-    var(--line) var(--memo-line-height)
+  background-color: var(--surface);
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(100% - 7px),
+    var(--line) 0 calc(100% - 6px),
+    transparent 0
   );
+  background-size: 100% var(--memo-line-height);
+  background-repeat: repeat-y;
+  background-attachment: local;
 }
 .memo-actions {
   justify-content: flex-end;
