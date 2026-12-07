@@ -1106,21 +1106,22 @@ dialog .colorchoices button i {
   }
 }
 .todo-page textarea {
-  font-size: 0.9rem;
-  line-height: 1.8rem;
+  --memo-line-height: 2.15rem;
+  font-size: calc(0.9rem + 1pt);
+  line-height: var(--memo-line-height);
   padding: 0 0.5rem;
   background: repeating-linear-gradient(
     var(--surface) 0,
-    var(--surface) calc(1.8rem - 1px),
-    var(--line) calc(1.8rem - 1px),
-    var(--line) 1.8rem
+    var(--surface) calc(var(--memo-line-height) - 1px),
+    var(--line) calc(var(--memo-line-height) - 1px),
+    var(--line) var(--memo-line-height)
   );
 }
 .memo-actions {
   justify-content: flex-end;
   margin-top: 0.5rem;
 }
-@media (max-width: 430px) {
+@media (max-width: 500px) {
   .top {
     flex-wrap: wrap;
     row-gap: 0;
@@ -1133,9 +1134,12 @@ dialog .colorchoices button i {
   .top nav {
     order: 1;
     width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
   }
   .top nav button {
-    padding: 0.65rem 0.8rem;
+    padding: 0.65rem 0;
   }
 }
 .google-settings p { color: var(--muted); font-size: .83rem; margin: .6rem 0; }

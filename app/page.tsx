@@ -601,7 +601,7 @@ export default function Home() {
           <button className="plain" onClick={() => setGoogleReturn(null)} aria-label="닫기">×</button>
         </div>}
         {google.error && <p className="notice" role="alert">Google Calendar · {google.error} <button className="plain" onClick={()=>void google.refresh()}>새로고침</button></p>}
-        {auth && (
+        {auth && view !== "todo" && (
           <p className="notice">
             <a href={signInHref} target="_top">
               내 계정으로 로그인
@@ -804,6 +804,16 @@ export default function Home() {
                 <GoalScore goals={slots} weights={settings.weights} />
               </>
             )}
+          </section>
+        )}
+        {auth && view === "todo" && (
+          <section className="todo-page" aria-label="날짜별 할 일과 메모">
+            <div>
+              <h2 lang="en">to-do</h2>
+              <p className="notice">
+                <a href={signInHref} target="_top">로그인하고 할 일과 메모 보기</a>
+              </p>
+            </div>
           </section>
         )}
         {!auth && (
