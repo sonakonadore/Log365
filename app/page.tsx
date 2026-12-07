@@ -496,10 +496,19 @@ export default function Home() {
   return (
     <GoogleContext.Provider value={google}>
       <header className="top glass-panel">
-        <div className="brand">
+        <a
+          className="brand"
+          href={"/?" + new URLSearchParams({ view: "calendar", day })}
+          aria-label="Log365 캘린더"
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            setView("calendar");
+          }}
+        >
           <img src="/diary.svg" alt="" />
           <Wordmark />
-        </div>
+        </a>
         <nav aria-label="다이어리">
           {tabs.map((tab) => (
             <button
@@ -678,7 +687,7 @@ export default function Home() {
                     data-event={r.id}
                     onClick={() => openEvent(r)}
                   >
-                    <i style={{ backgroundColor: eventAccent(r) }} />
+                    <i data-event-color={r.data.color} style={{ backgroundColor: eventAccent(r) }} />
                     <span>{eventLabel(r.data)}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
                     {!r.data.time && <small className="all-day-label">종일</small>}
                   </button>

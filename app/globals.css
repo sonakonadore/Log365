@@ -66,6 +66,8 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  color: inherit;
+  text-decoration: none;
   font-family: Georgia, serif;
   font-size: 1.65rem;
   font-weight: 600;
@@ -393,6 +395,9 @@ h3 {
 }
 .colorchoices i, .agenda i, .chip i {
   background-image: linear-gradient(var(--swatch-light), var(--swatch-light));
+}
+.agenda i[data-event-color="11"], .chip i[data-event-color="11"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, #fff);
 }
 .filters .colorchoices i {
   width: 24px;

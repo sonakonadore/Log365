@@ -183,6 +183,7 @@ export function displayEvent(event: GoogleEvent): DisplayEvent {
   };
 }
 export function eventAccent(event: DisplayEvent) {
+  if (event.data.color === 11) return "#FFFFFF";
   return googleColor(event.google?.colorId)?.hex ?? palette[event.data.color];
 }
 export function eventBody(f: EventFields, original?: GoogleEvent) {
