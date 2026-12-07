@@ -28,6 +28,7 @@ export type ShareEvent = {
   data: Pick<DiaryEvent, "kind" | "day" | "endDay" | "time" | "title" | "color" | "repeat">;
 };
 export type GroupDiaryEntry = {
+  day: string;
   author: string;
   mine: boolean;
   text: string;

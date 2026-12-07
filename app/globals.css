@@ -1271,6 +1271,8 @@ dialog .colorchoices button i {
 .share-friends[open] > summary::after { transform: rotate(225deg); }
 .share-friends[open] > :not(summary) { margin-block-start: 0.55rem; }
 .share-subtoggle > summary { font-weight: 600; color: var(--muted); }
+.group-members h2 { min-width: 0; overflow-wrap: anywhere; font-size: 1rem; }
+.group-members > summary::after { flex: none; }
 .friends-list li { font-size: 0.9375rem; }
 .share-group-list { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
 .share-group-list button {
@@ -1303,13 +1305,20 @@ dialog .colorchoices button i {
   border-color: var(--band-bg);
   color: var(--band-ink);
 }
-.group-diary { display: grid; gap: 0.75rem; }
-.group-diary-date { justify-self: start; margin: 0; }
-.group-diary-entry { border-bottom: 1px solid var(--line); padding-block-end: 0.6rem; }
-.group-diary-entry header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.group-diary-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-diary { display: grid; gap: 1.35rem; }
+.group-diary-day { display: grid; gap: 0.85rem; }
+.group-diary-day + .group-diary-day { border-top: 1px solid var(--line); padding-top: 1.15rem; }
+.group-diary-day > header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.group-diary-day h3 { scroll-margin-top: 7.5rem; }
+.group-diary-entry h4 { font-size: 0.8125rem; margin: 0 0 0.18rem; }
+.group-diary-entry p { margin: 0; font-size: 0.9rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.group-diary-actions { justify-self: end; }
+.group-diary-find { justify-self: start; }
+.group-diary-find summary { color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.share-panel .group-diary-find form { display: flex; align-items: center; margin-top: 0.4rem; }
+.share-panel .group-diary-find input { width: auto; margin: 0; font-weight: 400; }
 .group-diary textarea { margin: 0; line-height: 1.5; }
-.share-panel form, .share-rule, .share-invite {
+.share-panel form, .share-rule {
   display: grid;
   gap: 0.5rem;
 }
@@ -1344,6 +1353,7 @@ dialog .colorchoices button i {
   block-size: var(--share-field-height);
   padding-inline: 0.35rem;
 }
+.share-grid { grid-auto-rows: minmax(5.5rem, 1fr); }
 .share-panel .grid button { justify-self: stretch; padding: 4px; }
 .share-panel input[type="checkbox"] { width: auto; margin: 0; }
 .share-page > .notice { grid-column: 1 / -1; }

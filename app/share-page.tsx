@@ -168,7 +168,6 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
         <ShareSelect title="내 일정 공유 범위" value={rule.scope} options={scopeOptions}
           onChange={scope => setDraft({ ...rule, scope })} />
       </div>
-      <small className="muted">Log365와 연결된 Google 일정에 적용돼요. 전체와 색상 지정에는 기존 일정과 앞으로 추가하는 일정이 포함돼요.</small>
       {rule.scope === "colors" && (
         <div className="colorchoices" role="group" aria-label="공유할 색상">
           {palette.map((color, i) => (
@@ -202,48 +201,70 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
   );
 }
 
+type DiaryDraft = { day: string; text: string; version: string | null };
+
+function focusDiaryDay(day: string) {
+  const heading = document.getElementById("group-diary-" + day);
+  heading?.scrollIntoView({ block: "start" });
+  heading?.focus({ preventScroll: true });
+  return Boolean(heading);
+}
+
 function GroupDiary({ groupId, day, update, selectDay }: {
   groupId: string;
   day: string;
   update: number;
   selectDay: (day: string) => void;
 }) {
-  const [entries, setEntries] = useState<GroupDiaryEntry[]>();
-  const [draft, setDraft] = useState<{ text: string; version: string | null }>();
+  const month = day.slice(0, 7);
+  const [diary, setDiary] = useState<{ month: string; entries: GroupDiaryEntry[] }>();
+  const [draft, setDraft] = useState<DiaryDraft>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const activeRead = useRef<AbortController | null>(null);
-  const mine = entries?.find(entry => entry.mine);
+  const jump = useRef<string | null>(null);
+  const entries = diary?.month === month ? diary.entries : undefined;
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
     activeRead.current = controller;
-    const params = new URLSearchParams({ op: "diary", id: groupId, day });
+    const params = new URLSearchParams({ op: "diary", id: groupId, month });
     void shareApi<GroupDiaryEntry[]>("?" + params, undefined, controller.signal)
-      .then(next => { if (!controller.signal.aborted) setEntries(next); })
+      .then(next => { if (!controller.signal.aborted) setDiary({ month, entries: next }); })
       .catch(err => {
         if (controller.signal.aborted) return;
-        if (err instanceof ShareApiError && [401, 404].includes(err.status)) setEntries(undefined);
+        if (err instanceof ShareApiError && [401, 404].includes(err.status)) setDiary(undefined);
         setError(err instanceof Error ? err.message : "글을 불러오지 못했어요.");
       });
     return () => controller.abort();
-  }, [busy, groupId, day, update, reload]);
+  }, [busy, groupId, month, update, reload]);
+  useEffect(() => {
+    if (entries && jump.current === day && focusDiaryDay(day)) jump.current = null;
+  }, [day, entries]);
 
-  async function write(post: { text?: string; version: string | null }, deleting = false) {
+  function edit(next: DiaryDraft) {
+    if (draft && draft.day !== next.day && draft.text.trim() &&
+        !window.confirm("작성 중인 글을 닫고 다른 날짜에 쓸까요?")) return;
+    setDraft(next);
+  }
+
+  async function write(post: DiaryDraft, deleting = false) {
     if (busy) return;
     activeRead.current?.abort();
     setError("");
     setBusy(true);
     try {
-      if (deleting) {
-        await shareApi("", { op: "diary-delete", id: groupId, day, entryVersion: post.version });
-        setEntries(previous => previous?.filter(entry => !entry.mine));
-      } else {
-        const saved = await shareApi<GroupDiaryEntry>("", { op: "diary-save", id: groupId, day, entryVersion: post.version, text: post.text });
-        setEntries(previous => [...(previous ?? []).filter(entry => !entry.mine), saved]);
-      }
-      setDraft(undefined);
+      const payload = { id: groupId, day: post.day, entryVersion: post.version };
+      const saved = deleting
+        ? await shareApi<{ ok: true }>("", { op: "diary-delete", ...payload })
+        : await shareApi<GroupDiaryEntry>("", { op: "diary-save", ...payload, text: post.text });
+      setDiary(previous => {
+        if (previous?.month !== post.day.slice(0, 7)) return previous;
+        const remaining = previous.entries.filter(entry => entry.day !== post.day || !entry.mine);
+        return { ...previous, entries: "text" in saved ? [...remaining, saved] : remaining };
+      });
+      setDraft(current => current?.day === post.day ? undefined : current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "글을 저장하지 못했어요.");
     } finally {
@@ -251,43 +272,71 @@ function GroupDiary({ groupId, day, update, selectDay }: {
     }
   }
 
+  const byDay = new Map<string, GroupDiaryEntry[]>([[day, []]]);
+  if (draft?.day.startsWith(month)) byDay.set(draft.day, []);
+  for (const entry of entries ?? []) {
+    const dateEntries = byDay.get(entry.day);
+    if (dateEntries) dateEntries.push(entry);
+    else byDay.set(entry.day, [entry]);
+  }
+
   return (
     <section className="group-diary" aria-label="그룹 다이어리">
-      <label className="group-diary-date">날짜 <input type="date" value={day} disabled={busy}
-        onChange={event => {
-          const next = event.currentTarget.value;
-          if (validDay(next) && next !== day && (!draft?.text.trim() || window.confirm("작성 중인 글을 닫고 날짜를 바꿀까요?"))) selectDay(next);
-        }} /></label>
       {error && <p className="muted" role="alert">{error} <button type="button" onClick={() => { setError(""); setReload(value => value + 1); }}>다시 불러오기</button></p>}
       {!entries && !error && <p className="muted" role="status">글을 불러오는 중…</p>}
-      {entries?.length === 0 && <p className="muted">이날에 올라온 글이 없어요.</p>}
-      {entries?.map(entry => (
-        <article className="group-diary-entry" key={entry.version}>
-          <header><h3>{entry.author}</h3>
-            {entry.mine && !draft && <div className="share-actions">
-              <button type="button" disabled={busy} onClick={() => setDraft(entry)}>수정</button>
+      {entries && [...byDay.keys()].sort().map(date => {
+        const posts = byDay.get(date)!;
+        const mine = posts.find(entry => entry.mine);
+        const editing = draft?.day === date ? draft : undefined;
+        const headingId = "group-diary-" + date;
+        return (
+          <section className="group-diary-day" aria-labelledby={headingId} key={date}>
+            <header>
+              <h3 id={headingId} tabIndex={-1}><time dateTime={date}>{date.replaceAll("-", ".")}</time></h3>
+              {!editing && !mine && <button className="plain" type="button" disabled={busy}
+                onClick={() => edit({ day: date, text: "", version: null })}>글 쓰기</button>}
+            </header>
+            {posts.map(entry => (
+              <article className="group-diary-entry" key={entry.version}>
+                <h4>{entry.author}</h4>
+                <p>{entry.text}</p>
+              </article>
+            ))}
+            {mine && !editing && <div className="share-actions group-diary-actions">
+              <button type="button" disabled={busy} onClick={() => edit(mine)}>수정</button>
               <button type="button" disabled={busy} onClick={() => {
-                if (window.confirm("내 그룹 다이어리 글을 삭제할까요?")) void write(entry, true);
+                if (window.confirm("내 그룹 다이어리 글을 삭제할까요?")) void write(mine, true);
               }}>삭제</button>
             </div>}
-          </header>
-          <p>{entry.text}</p>
-        </article>
-      ))}
-      {entries && (!mine || draft) && (
+            {editing && <form onSubmit={event => {
+              event.preventDefault();
+              if (editing.text.trim()) void write(editing);
+            }}>
+              <label htmlFor="group-diary-text">내 글</label>
+              <textarea id="group-diary-text" value={editing.text} maxLength={groupDiaryTextLimit} rows={4}
+                disabled={busy} onChange={event => setDraft({ ...editing, text: event.currentTarget.value })} />
+              <div className="share-actions">
+                <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>cancel</button>
+                <button type="submit" disabled={busy || !editing.text.trim()}>{editing.version ? "save" : "그룹에 올리기"}</button>
+              </div>
+            </form>}
+          </section>
+        );
+      })}
+      <details className="group-diary-find">
+        <summary>날짜 찾기</summary>
         <form onSubmit={event => {
           event.preventDefault();
-          if (draft?.text.trim()) void write(draft);
+          const next = new FormData(event.currentTarget).get("date");
+          if (!validDay(next)) return;
+          if (next === day && focusDiaryDay(next)) return;
+          jump.current = next;
+          selectDay(next);
         }}>
-          <label htmlFor="group-diary-text">내 글</label>
-          <textarea id="group-diary-text" value={draft?.text ?? ""} maxLength={groupDiaryTextLimit} rows={4}
-            disabled={busy} onChange={event => setDraft({ text: event.currentTarget.value, version: draft?.version ?? null })} />
-          <div className="share-actions">
-            {draft && <button type="button" disabled={busy} onClick={() => setDraft(undefined)}>cancel</button>}
-            <button type="submit" disabled={busy || !draft?.text.trim()}>{mine ? "save" : "그룹에 올리기"}</button>
-          </div>
+          <input type="date" key={day} name="date" aria-label="찾을 날짜" defaultValue={day} required disabled={busy} />
+          <button type="submit" disabled={busy}>이동</button>
         </form>
-      )}
+      </details>
     </section>
   );
 }
@@ -428,22 +477,27 @@ export function SharePage({ month, day, selectDay }: { month: string; day: strin
           </details>
         </aside>
         <section className="share-panel glass-panel" aria-label="공유 그룹 보기">
+          {group && (
+            <details key={group.id} className="share-friends group-members">
+              <summary><h2>{group.title}</h2></summary>
+              <ul className="share-list" aria-label="그룹 구성원">
+                {group.members.map(member => <li key={member.code}>{member.name}</li>)}
+                {group.waiting && (group.waiting.candidates ?? [group.waiting.candidate]).map(member => (
+                  <li key={member.code}>{member.name} <small>초대 중</small></li>
+                ))}
+              </ul>
+            </details>
+          )}
           <div className="friends-views" role="group" aria-label="공유 그룹 보기 방식" lang="en">
             {(["calendar", "diary"] as const).map(view => (
               <button key={view} type="button" aria-pressed={section === view} onClick={() => setSection(view)}>{view}</button>
             ))}
           </div>
           {group ? <>
-            <p className="muted">{group.members.map(member => member.name).join(" · ")}</p>
-            {group.waiting && <section className="share-invite">
-              <p>{(group.waiting.candidates ?? [group.waiting.candidate]).map(person => person.name).join(" · ")} 님 초대</p>
-              <p className="muted">{group.member ? "합류한 멤버는 기존 그룹 다이어리를 볼 수 있고, 내 일정 공유 범위 설정이 적용돼요." : "참여하면 그룹 다이어리를 볼 수 있고, 내 일정의 공유 범위를 직접 고를 수 있어요."}</p>
-              <small className="muted">{group.waiting.names.join(" · ")} 동의 대기</small>
-              {group.waiting.canVote && <div className="share-actions">
-                <button disabled={busy} onClick={() => void inGroup("vote", { accept: true })}>공유 동의</button>
-                <button disabled={busy} onClick={() => void inGroup("vote", { accept: false })}>거절</button>
-              </div>}
-            </section>}
+            {group.waiting?.canVote && <div className="share-actions" role="group" aria-label="그룹 초대 응답">
+              <button disabled={busy} onClick={() => void inGroup("vote", { accept: true })}>공유 동의</button>
+              <button disabled={busy} onClick={() => void inGroup("vote", { accept: false })}>거절</button>
+            </div>}
             {group.member && <>
               {group.host && !group.waiting && group.members.length < maxShareMembers && friendsToInvite.length > 0 && (
                 <InviteFriends key={group.id} friends={friendsToInvite} busy={busy}
@@ -455,7 +509,7 @@ export function SharePage({ month, day, selectDay }: { month: string; day: strin
                   save={rule => inGroup("rule", { rule }) ?? Promise.resolve(false)}
                   changePrivacy={entry => void act({ op: "private", key: entry.key, private: !entry.private })} />
                 <SharedMonth month={month} entries={events?.key === key ? events.shared : []} />
-              </> : <GroupDiary key={group.id + day} groupId={group.id} day={day} update={update} selectDay={selectDay} />}
+              </> : <GroupDiary key={group.id} groupId={group.id} day={day} update={update} selectDay={selectDay} />}
               <button type="button" disabled={busy} onClick={() => {
                 const prompt = group.host ? "그룹을 닫으면 그룹 다이어리의 글도 삭제돼요. 닫을까요?" : "그룹에서 나갈까요? 내가 올린 글은 그룹에 남아요.";
                 if (window.confirm(prompt)) void inGroup("leave");

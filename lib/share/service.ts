@@ -210,15 +210,18 @@ export async function shareRequest(
     }
     if (!post && op === "diary") {
       const id = url.searchParams.get("id") ?? "", day = url.searchParams.get("day");
-      if (!validDay(day)) throw invalid();
+      const month = url.searchParams.get("month");
+      const range = day === null && validMonth(month) ? [month + "-01", month + "-31"]
+        : month === null && validDay(day) ? [day, day] : null;
+      if (!range) throw invalid();
       const row = await getGroup(id);
       if (!row || !readCalendar(row).members.includes(owner)) throw unavailable();
-      const entries = await db.prepare(`SELECT p.name AS author, e.author = ? AS mine,
+      const entries = await db.prepare(`SELECT e.day, p.name AS author, e.author = ? AS mine,
           e.content AS text, e.version FROM group_diary_entries e
         JOIN share_profiles p ON p.owner = e.author
-        WHERE e.group_id = ? AND e.day = ? AND ${diaryMember}
-        ORDER BY p.name COLLATE NOCASE, e.author`)
-        .bind(owner, id, day, id, owner).all<Omit<GroupDiaryEntry, "mine"> & { mine: number }>();
+        WHERE e.group_id = ? AND e.day BETWEEN ? AND ? AND ${diaryMember}
+        ORDER BY e.day, p.name COLLATE NOCASE, e.author`)
+        .bind(owner, id, ...range, id, owner).all<Omit<GroupDiaryEntry, "mine"> & { mine: number }>();
       return reply(entries.results.map(entry => ({ ...entry, mine: Boolean(entry.mine) })));
     }
     if (!post && (op === "mine" || op === "events")) {
@@ -373,7 +376,7 @@ export async function shareRequest(
         : await db.prepare(`UPDATE group_diary_entries SET content = ?, version = ? WHERE ${match}`)
           .bind(text, version, ...entry, entryVersion, ...access).run();
       if (!result.meta.changes) throw conflict();
-      return reply({ author: profile.name, mine: true, text, version } satisfies GroupDiaryEntry);
+      return reply({ day, author: profile.name, mine: true, text, version } satisfies GroupDiaryEntry);
     }
     if (row.revision !== data.revision) throw conflict();
     if (op === "invite") {
