@@ -1,17 +1,28 @@
+// Persisted color IDs are stable; picker order is independent.
 export const palette = [
-  "#FD3B32",
-  "#FE9123",
-  "#FDC31B",
-  "#96C52C",
-  "#36C83B",
-  "#02D4AB",
-  "#03C8EC",
-  "#5B8BFD",
-  "#945FFC",
-  "#CA63DA",
-  "#FC79B3",
-  "#616161",
+  "#FD3B32", // red
+  "#FE9123", // orange
+  "#FDC31B", // yellow
+  "#96C52C", // lime
+  "#469F53", // green
+  "#469F53", // legacy teal -> green
+  "#68BEDD", // sky
+  "#397BE0", // blue
+  "#BE73D1", // violet
+  "#BE73D1", // legacy magenta -> violet
+  "#FC79A1", // pink
+  "#616161", // dark gray
+  "#FE662B", // red-orange
+  "#C6C4C0", // light gray
 ] as const;
+export const paletteOrder: readonly number[] = [0, 12, 1, 2, 3, 4, 6, 7, 8, 10, 13, 11];
+export function canonicalColor(id: number) {
+  return id === 5 ? 4 : id === 9 ? 8 : id;
+}
+export function colorGroup(id: number): number[] {
+  const primary = canonicalColor(id);
+  return primary === 4 ? [4, 5] : primary === 8 ? [8, 9] : [primary];
+}
 export const marks = ["", "✓", "△", "×"] as const;
 export const themeNames = {
   "warm-white": "warm white",
