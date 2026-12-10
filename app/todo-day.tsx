@@ -1,6 +1,6 @@
 "use client";
 import { Popover } from "@base-ui/react/popover";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { marks, type Item, type Mark } from "../lib/diary";
 import { saveRecord } from "./editor";
 import { useMemoAutosave } from "./memo-autosave";
@@ -100,7 +100,11 @@ export function DayTasks({
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
-  const tasks = tasksForDay(items, day, weekly).sort((a, b) => a.id.localeCompare(b.id));
+  const rank = (item: Item) => item.data.kind === "todo" ? item.data.order ?? Number(item.id.split("-")[1]) : 0;
+  const tasks = tasksForDay(items, day, weekly).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const drag = useRef<{ id: string; y: number; pointer: number } | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
   const title = titles[day] ?? "";
   const locked = busy || !ready;
   async function write(action: () => Promise<unknown>, after?: () => void) {
@@ -120,6 +124,34 @@ export function DayTasks({
       setBusy(false);
     }
   }
+  function move(id: string, destination: string) {
+    if (locked || id === destination) return;
+    const from = tasks.findIndex(item => item.id === id);
+    const to = tasks.findIndex(item => item.id === destination);
+    if (from < 0 || to < 0) return;
+    const reordered = [...tasks];
+    const [item] = reordered.splice(from, 1);
+    reordered.splice(to, 0, item);
+    if (item.data.kind !== "todo") return;
+    const left = to > 0 ? rank(reordered[to - 1]) : undefined;
+    const right = to + 1 < reordered.length ? rank(reordered[to + 1]) : undefined;
+    const order = left === undefined ? right! - 1 : right === undefined ? left + 1 : left + (right - left) / 2;
+    if ((left !== undefined && order <= left) || (right !== undefined && order >= right)) {
+      void write(async () => {
+        const start = Math.min(Date.now(), ...reordered.map(rank)) - reordered.length;
+        for (const [index, entry] of reordered.entries()) {
+          if (entry.data.kind === "todo") await saveRecord(entry, { ...entry.data, order: start + index });
+        }
+      });
+    } else {
+      const data = { ...item.data, order };
+      void write(() => saveRecord(item, data));
+    }
+  }
+  function rowAt(x: number, y: number, list: HTMLElement | null) {
+    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-task-id]");
+    return row && row.parentElement === list ? row.dataset.taskId ?? null : null;
+  }
   return (
     <>
       <ul className="task-list">
@@ -127,7 +159,7 @@ export function DayTasks({
           const task = item.data;
           if (task.kind !== "todo") return null;
           return (
-            <li key={item.id}>
+            <li key={item.id} data-task-id={item.id} data-dragging={dragging === item.id || undefined} data-drop-target={target === item.id && dragging !== item.id || undefined}>
               <TaskMark
                 title={task.title}
                 value={task.mark}
@@ -138,6 +170,34 @@ export function DayTasks({
               <button className="task-title" disabled={locked} onClick={() => onEdit(item)}>
                 {task.title}
               </button>
+              <button type="button" className="task-grip" disabled={locked || tasks.length < 2}
+                aria-label={task.title + " 순서 이동 (위/아래 화살표 또는 드래그)"}
+                onPointerDown={e => {
+                  if (e.button !== 0) return;
+                  drag.current = { id: item.id, y: e.clientY, pointer: e.pointerId };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={e => {
+                  if (drag.current?.pointer !== e.pointerId) return;
+                  if (Math.abs(e.clientY - drag.current.y) < 5 && !dragging) return;
+                  setDragging(item.id);
+                  setTarget(rowAt(e.clientX, e.clientY, e.currentTarget.closest("ul")));
+                }}
+                onPointerUp={e => {
+                  if (drag.current?.pointer !== e.pointerId) return;
+                  const destination = rowAt(e.clientX, e.clientY, e.currentTarget.closest("ul"));
+                  if (destination && Math.abs(e.clientY - drag.current.y) >= 5) move(item.id, destination);
+                  drag.current = null; setDragging(null); setTarget(null);
+                }}
+                onLostPointerCapture={() => { drag.current = null; setDragging(null); setTarget(null); }}
+                onKeyDown={e => {
+                  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                  e.preventDefault(); e.stopPropagation();
+                  const index = tasks.findIndex(t => t.id === item.id);
+                  const next = tasks[index + (e.key === "ArrowUp" ? -1 : 1)];
+                  if (next) move(item.id, next.id);
+                }}
+              ><span aria-hidden="true">⠿</span></button>
             </li>
           );
         })}
