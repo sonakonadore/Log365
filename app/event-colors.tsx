@@ -1,6 +1,6 @@
 "use client";
 
-import { palette } from "../lib/diary";
+import { palette, paletteOrder, canonicalColor } from "../lib/diary";
 
 export function EventColors({
   value,
@@ -11,18 +11,18 @@ export function EventColors({
 }) {
   return (
     <div className="colorchoices event-colorchoices" role="group" aria-label="일정 색상">
-      {palette.map((color, index) => (
+      {paletteOrder.map((index, position) => (
         <button
           type="button"
-          key={color}
-          aria-label={`색상 ${index + 1} 선택`}
-          aria-pressed={index === value}
+          key={index}
+          aria-label={`색상 ${position + 1} 선택`}
+          aria-pressed={value !== null && index === canonicalColor(value)}
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true });
             onChange(index);
           }}
         >
-          <i style={{ backgroundColor: color }} />
+          <i style={{ backgroundColor: palette[index] }} />
         </button>
       ))}
     </div>
