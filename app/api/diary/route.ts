@@ -6,7 +6,9 @@ import {
   calendarDays,
   occurrenceInRange,
   validEntry,
+  validDay,
   validMonth,
+  weekDays,
   periodFor,
   type Entry,
 } from "../../../lib/diary";
@@ -22,15 +24,29 @@ export async function GET(request: Request) {
   if (!user) return reply({ error: "로그인 후 이용해 주세요." }, 401);
   const params = new URL(request.url).searchParams;
   const year = params.get("goalYear");
+  const week = params.get("week");
   const month = params.get("month");
-  if (year !== null ? !/^\d{4}$/.test(year) : !validMonth(month))
+  const valid = year !== null ? /^\d{4}$/.test(year) : week !== null ? validDay(week) : validMonth(month);
+  if (!valid)
     return reply({ error: "날짜를 확인해 주세요." }, 400);
   let selection;
-  const days = month && !year ? calendarDays(month) : [];
+  const days = year === null && week === null && month ? calendarDays(month) : [];
   if (year !== null) {
     selection = or(
       eq(records.id, "settings"),
       like(records.id, `goal-${year}-__-%`),
+    );
+  } else if (week !== null) {
+    const dates = weekDays(week);
+    const start = dates[0], end = dates[6];
+    selection = or(
+      eq(records.id, "settings"),
+      between(records.id, "note-" + start, "note-" + end),
+      and(
+        like(records.id, "todo-%"),
+        inArray(records.period, [...new Set(dates.map((date) => date.slice(0, 7)))]),
+        sql`json_extract(${records.content}, '$.day') between ${start} and ${end}`,
+      ),
     );
   } else {
     selection = or(
@@ -104,7 +120,7 @@ export async function POST(request: Request) {
     changed = await db
       .delete(records)
       .where(match)
-      .returning({ id: records.id });
+      .returning({ version: records.version });
   } else {
     const values = {
       content: JSON.stringify(data),
@@ -117,15 +133,15 @@ export async function POST(request: Request) {
             .insert(records)
             .values({ owner, id, ...values })
             .onConflictDoNothing()
-            .returning({ id: records.id })
+            .returning({ version: records.version })
         : await db
             .update(records)
             .set(values)
             .where(match)
-            .returning({ id: records.id });
+            .returning({ version: records.version });
   }
   return changed.length
-    ? reply({ ok: true })
+    ? reply({ ok: true, version: data === null ? 0 : changed[0].version })
     : reply(
         {
           error:

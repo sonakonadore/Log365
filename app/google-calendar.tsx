@@ -8,11 +8,13 @@ import {
   useState,
 } from "react";
 import {
+  adjustEndAfterStart,
   displayEvent,
-  googleColors,
+  googleFilterColor,
   type EventFields,
   type GoogleEvent,
 } from "../lib/google/events";
+import { EventColors } from "./event-colors";
 
 export type Connection = {
   configured: boolean;
@@ -292,6 +294,7 @@ export function GoogleEditor({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [deleting, setDeleting] = useState(!!draft.deleting && canDelete);
+  const selectedColor = googleFilterColor(fields);
   const pending = useRef(false);
   useEffect(() => {
     ref.current?.showModal();
@@ -305,6 +308,7 @@ export function GoogleEditor({
     return {
       title: text("title"),
       colorId: fields.colorId,
+      filterColor: fields.filterColor,
       day: text("day"),
       endDay: text("endDay"),
       allDay: data.has("allDay"),
@@ -385,7 +389,7 @@ export function GoogleEditor({
                 name="allDay"
                 checked={fields.allDay}
                 onChange={(e) =>
-                  setFields((f) => ({
+                  setFields((f) => adjustEndAfterStart({
                     ...f,
                     allDay: e.target.checked,
                     start: f.start || "09:00",
@@ -403,14 +407,10 @@ export function GoogleEditor({
                   name="day"
                   required
                   value={fields.day}
-                  onChange={(e) =>
-                    setFields((f) => ({
-                      ...f,
-                      day: e.target.value,
-                      endDay:
-                        e.target.value > f.endDay ? e.target.value : f.endDay,
-                    }))
-                  }
+                  onInput={(e) => {
+                    const day = e.currentTarget.value;
+                    setFields((f) => adjustEndAfterStart({ ...f, day }));
+                  }}
                 />
               </label>
               <label>
@@ -435,7 +435,10 @@ export function GoogleEditor({
                       name="start"
                       required
                       value={fields.start}
-                      onChange={(e) => change("start", e.target.value)}
+                      onInput={(e) => {
+                        const start = e.currentTarget.value;
+                        setFields((f) => adjustEndAfterStart({ ...f, start }));
+                      }}
                     />
                   </label>
                   <label>
@@ -452,20 +455,14 @@ export function GoogleEditor({
                 <small>서울 시간</small>
               </>
             )}
-            <div className="fieldname">색상</div>
-            <div className="colorchoices" role="group" aria-label="Google 일정 색상">
-              <button type="button" aria-label="캘린더 기본 색상" aria-pressed={!fields.colorId}
-                onClick={() => change("colorId", null)} style={{ padding: 0 }}>
+            <div className="fieldname google-event-color-head">
+              <span>색상</span>
+              <button type="button" aria-label="캘린더 기본 색상" aria-pressed={selectedColor === null}
+                onClick={() => change("filterColor", null)}>
                 기본
               </button>
-              {googleColors.map((color, i) => (
-                <button type="button" key={color.id} aria-label={`색상 ${i + 1} 선택`}
-                  aria-pressed={fields.colorId === color.id}
-                  onClick={() => change("colorId", color.id)}>
-                  <i style={{ backgroundColor: color.hex }} />
-                </button>
-              ))}
             </div>
+            <EventColors value={selectedColor} onChange={(color) => change("filterColor", color)} />
           </fieldset>
         )}
         {event?.readOnly && <p>이 일정은 Log365에서 읽기 전용이에요.</p>}

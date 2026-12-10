@@ -156,6 +156,35 @@ for (const mark of ["✓", "△", "×", ""]) {
   assert.equal(task.data.mark, mark);
 }
 assert.equal((await write(todoId, null, task.version)).status, 200);
+const weekUrl = new URL("/api/diary?week=2032-01-01", base);
+const weekTasks = ["2031-12-28", "2031-12-29", "2032-01-04", "2032-01-05"];
+const weeklyFixtures = [];
+for (const day of weekTasks) {
+  for (const data of [{ ...todo, day }, { kind: "note", day, text: day }]) {
+    const fixtureId = data.kind === "todo" ? `todo-${Date.now()}-${randomUUID()}` : `note-${day}`;
+    const saved = await write(fixtureId, data, 0);
+    assert.equal(saved.status, 200);
+    weeklyFixtures.push({ id: fixtureId, version: (await saved.json()).version });
+  }
+}
+const overallId = `todo-${Date.now()}-${randomUUID()}`;
+const overall = { ...todo, day: "2031-12-29", title: "This week", weekly: true };
+assert.equal((await write(overallId, { ...overall, day: "2031-12-30" }, 0)).status, 400);
+const overallWrite = await write(overallId, overall, 0);
+assert.equal(overallWrite.status, 200);
+weeklyFixtures.push({ id: overallId, version: (await overallWrite.json()).version });
+assert.equal((await fetch(weekUrl)).status, 401);
+assert.deepEqual(await (await fetch(weekUrl, { headers: identity(owner + "-other") })).json(), []);
+const weekly = await (await fetch(weekUrl, { headers: identity(owner) })).json();
+assert.deepEqual(weekly.find((r) => r.id === overallId)?.data, overall);
+assert.deepEqual(weekly.filter((r) => r.id !== overallId).map((r) => `${r.data.day}:${r.data.kind}`).sort(), [
+  "2031-12-29:note", "2031-12-29:todo", "2032-01-04:note", "2032-01-04:todo",
+]);
+const nextWeek = await (await fetch(new URL("/api/diary?week=2032-01-05", base), { headers: identity(owner) })).json();
+assert.ok(nextWeek.every((r) => r.id !== overallId));
+for (const fixture of weeklyFixtures) {
+  assert.equal((await write(fixture.id, null, fixture.version)).status, 200);
+}
 const series = {
   ...event,
   day: "2031-12-29",
@@ -201,5 +230,5 @@ assert.deepEqual(
   [],
 );
 console.log(
-  "Passed: page, authentication, shared records, isolation, concurrent writes, deletion, leap day, goal limits and daily to-do marks.",
+  "Passed: authentication, isolation, concurrent writes, recurrence, goal limits, and daily and weekly to-dos.",
 );

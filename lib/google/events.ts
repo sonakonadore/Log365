@@ -8,25 +8,19 @@ import {
 } from "../diary.ts";
 
 export const zone = "Asia/Seoul";
-// Google event color IDs, paired with the nearest Log365 filter.
-export const googleColors = [
-  { id: "11", hex: "#d50000", filter: 0 },
-  { id: "6", hex: "#f4511e", filter: 1 },
-  { id: "5", hex: "#f6bf26", filter: 2 },
-  { id: "10", hex: "#0b8043", filter: 4 },
-  { id: "2", hex: "#33b679", filter: 5 },
-  { id: "7", hex: "#039be5", filter: 6 },
-  { id: "9", hex: "#3f51b5", filter: 7 },
-  { id: "1", hex: "#7986cb", filter: 8 },
-  { id: "3", hex: "#8e24aa", filter: 9 },
-  { id: "4", hex: "#e67c73", filter: 10 },
-  { id: "8", hex: "#616161", filter: 11 },
-] as const;
-export function googleColor(colorId?: string | null) {
-  return googleColors.find(color => color.id === colorId);
+// Google has one green ID for the two greens in the Log365 palette.
+const googleColorIds: readonly string[] = ["11", "6", "5", "10", "10", "2", "7", "9", "1", "3", "4", "8"];
+const limeIndex = 3;
+function googleColorIndex(colorId?: string | null) {
+  const index = googleColorIds.lastIndexOf(colorId ?? "");
+  return index === -1 ? null : index;
+}
+export function googleFilterColor(fields: Pick<EventFields, "colorId" | "filterColor">) {
+  return fields.filterColor === undefined ? googleColorIndex(fields.colorId) : fields.filterColor;
 }
 export type EventFields = {
   colorId?: string | null;
+  filterColor?: number | null;
   title: string;
   allDay: boolean;
   day: string;
@@ -87,7 +81,23 @@ export const connectionMessages = {
   failed: "Google 연결을 완료하지 못했어요. 설정에서 다시 시도해 주세요.",
 } as const;
 export type ConnectionResult = keyof typeof connectionMessages;
-function validateFields(fields: EventFields, original?: GoogleEvent) {
+const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function adjustEndAfterStart(fields: EventFields): EventFields {
+  if (!validDay(fields.day)) return fields;
+  if (fields.allDay) {
+    return fields.endDay < fields.day ? { ...fields, endDay: fields.day } : fields;
+  }
+  if (!clock.test(fields.start) || !clock.test(fields.end) ||
+      fields.day + fields.start < fields.endDay + fields.end) return fields;
+
+  const hour = Number(fields.start.slice(0, 2)) + 1;
+  return {
+    ...fields,
+    endDay: hour === 24 ? shift(fields.day, 1) : fields.day,
+    end: String(hour % 24).padStart(2, "0") + fields.start.slice(2),
+  };
+}
+export function validateFields(fields: EventFields, original?: GoogleEvent) {
   if (
     !fields ||
     typeof fields.title !== "string" ||
@@ -99,13 +109,14 @@ function validateFields(fields: EventFields, original?: GoogleEvent) {
     fields.endDay < fields.day
   )
     throw new CalendarError(400, "제목과 날짜를 확인해 주세요.");
-  if (fields.colorId != null && !googleColor(fields.colorId))
+  if ((fields.colorId != null && googleColorIndex(fields.colorId) === null) ||
+      (fields.filterColor != null && (!Number.isInteger(fields.filterColor) ||
+        fields.filterColor < 0 || fields.filterColor >= palette.length)))
     throw new CalendarError(400, "Google 일정 색상을 확인해 주세요.");
   const keepExistingTimes =
     original && !original.allDay &&
     fields.day === original.day && fields.endDay === original.endDay &&
     fields.start === original.start && fields.end === original.end;
-  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (
     !fields.allDay &&
     (typeof fields.start !== "string" ||
@@ -141,7 +152,9 @@ export function projectEvent(calendarId: string, raw: WireEvent): GoogleEvent {
     (!raw.organizer && !hasGuests);
   return {
     calendarId,
-    colorId: googleColor(raw.colorId)?.id,
+    colorId: googleColorIndex(raw.colorId) === null ? undefined : raw.colorId,
+    filterColor: raw.colorId === googleColorIds[limeIndex] &&
+      raw.extendedProperties?.private?.log365Color === String(limeIndex) ? limeIndex : undefined,
     eventId: raw.id,
     etag: raw.etag,
     title: raw.summary || "(제목 없음)",
@@ -178,12 +191,12 @@ export function displayEvent(event: GoogleEvent): DisplayEvent {
       endDay: last,
       title: event.title,
       time: event.start,
-      color: googleColor(event.colorId)?.filter ?? 7,
+      color: googleFilterColor(event) ?? 7,
     },
   };
 }
 export function eventAccent(event: DisplayEvent) {
-  return googleColor(event.google?.colorId)?.hex ?? palette[event.data.color];
+  return palette[event.data.color];
 }
 export function eventBody(f: EventFields, original?: GoogleEvent) {
   validateFields(f, original);
@@ -194,6 +207,7 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
   };
   const body: {
     colorId?: string | null;
+    extendedProperties?: { private: { log365Color: string | null } };
     summary?: string;
     start?: WriteBoundary;
     end?: WriteBoundary;
@@ -212,9 +226,16 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
       ...(changingType ? { date: null } : {}),
     };
   }
-  // Omitted fields from older clients preserve the existing Google color.
-  if (f.colorId !== undefined && f.colorId !== (original?.colorId ?? null))
-    body.colorId = f.colorId;
+  const colorId = f.filterColor === undefined ? f.colorId
+    : f.filterColor === null ? null : googleColorIds[f.filterColor];
+  const colorChanged = colorId !== undefined && colorId !== (original?.colorId ?? null);
+  if (colorChanged) body.colorId = colorId;
+  if (f.filterColor === limeIndex && original?.filterColor !== limeIndex) {
+    body.extendedProperties = { private: { log365Color: String(limeIndex) } };
+  } else if (original?.filterColor === limeIndex && f.filterColor !== limeIndex &&
+      (f.filterColor !== undefined || colorChanged)) {
+    body.extendedProperties = { private: { log365Color: null } };
+  }
   if (!original || f.title !== original.title) body.summary = f.title.trim();
   if (
     !original ||

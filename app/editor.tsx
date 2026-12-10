@@ -1,27 +1,38 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { defaults, marks, palette, type Entry, type Item, type Theme } from "../lib/diary";
+import { defaults, marks, type Entry, type Item, type Theme } from "../lib/diary";
+import { EventColors } from "./event-colors";
 import { SettingsFields } from "./settings-fields";
 import { ReminderField } from "./reminder-fields";
 import { RepeatFields } from "./repeat-fields";
 
+export class RecordSaveError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function saveRecord(
   item: Pick<Item, "id" | "version">,
   data: Entry | null,
+  options?: { keepalive: boolean },
 ) {
   const res = await fetch("/api/diary", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: item.id, version: item.version, data }),
+    keepalive: options?.keepalive,
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
       error?: string;
     } | null;
-    throw new Error(
+    throw new RecordSaveError(
       body?.error || "저장하지 못했습니다. 연결을 확인해 주세요.",
+      res.status,
     );
   }
+  return await res.json() as { version: number };
 }
 
 export function useEnterToSubmit() {
@@ -53,33 +64,6 @@ export function useEnterToSubmit() {
   };
 }
 
-export function EventColors({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (color: number) => void;
-}) {
-  return (
-    <div className="colorchoices" role="group" aria-label="일정 색상">
-      {palette.map((p, i) => (
-        <button
-          type="button"
-          key={p}
-          aria-label={`색상 ${i + 1} 선택`}
-          aria-pressed={i === value}
-          onClick={(e) => {
-            e.currentTarget.focus({ preventScroll: true });
-            onChange(i);
-          }}
-        >
-          <i style={{ backgroundColor: p }} />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function Editor({
   item,
   settings,
@@ -104,7 +88,7 @@ export function Editor({
     [deleting, setDeleting] = useState(initialDelete);
   const dialog = useRef<HTMLDialogElement>(null);
   const enterSaves =
-    !deleting && (data.kind === "event" || data.kind === "goal");
+    !deleting && (data.kind === "event" || data.kind === "goal" || data.kind === "todo");
   const editingSeries = item.data.kind === "event" && !!item.data.repeat;
   useEffect(() => {
     dialog.current?.showModal();
@@ -135,7 +119,7 @@ export function Editor({
           : "일정 편집"
         : "일정 추가"
       : data.kind === "todo"
-        ? "할 일 편집"
+        ? (item.version ? "할 일 편집" : "할 일 추가")
         : data.kind === "goal"
           ? "목표 기록"
           : data.kind === "note"
@@ -144,6 +128,7 @@ export function Editor({
   return (
     <dialog
       ref={dialog}
+      className={data.kind === "todo" ? "todo-editor" : undefined}
       aria-labelledby="editor-title"
       onCancel={(e) => {
         e.preventDefault();
@@ -281,6 +266,8 @@ export function Editor({
                 <label>
                   할 일
                   <input
+                    name="title"
+                    enterKeyHint="done"
                     required
                     maxLength={160}
                     value={data.title}

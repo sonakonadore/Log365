@@ -396,7 +396,8 @@ h3 {
 .colorchoices i, .agenda i, .chip i {
   background-image: linear-gradient(var(--swatch-light), var(--swatch-light));
 }
-.filters .colorchoices i {
+.filters .colorchoices i,
+.event-colorchoices button i {
   width: 24px;
   height: 24px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), inset 0 -1px 1px rgb(0 0 0 / 8%);
@@ -475,6 +476,26 @@ aside .eyebrow {
   margin-left: auto;
   white-space: nowrap;
 }
+.daily-log-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 35px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.daily-log-toggle:hover:enabled {
+  background: transparent;
+}
+.daily-log-toggle svg {
+  color: var(--muted);
+}
+.daily-log-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
 .muted,
 .note {
   font-size: 0.92rem;
@@ -541,6 +562,20 @@ aside .eyebrow {
   padding: 0.95rem 0.5rem;
   font-size: 1rem;
 }
+.goal-cards {
+  display: grid;
+  gap: 0.55rem;
+}
+.goal-cards li button {
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  padding: 0.8rem 1rem;
+  overflow-wrap: anywhere;
+}
+.goal-cards .slot {
+  flex: none;
+}
 .slot {
   font-size: 0.85rem;
   color: var(--muted);
@@ -550,6 +585,13 @@ aside .eyebrow {
 .goal-list b {
   margin-left: auto;
   font-size: 1.2rem;
+}
+.goal-cards li button > b,
+.month-summary li button > b {
+  order: -1;
+  flex: 0 0 1.125rem;
+  margin-left: 0;
+  text-align: center;
 }
 .notice {
   padding: 1rem;
@@ -792,6 +834,7 @@ kbd {
 }
 .month-summary li button {
   padding: 0.45rem 0;
+  padding-inline-start: 0.375rem;
   overflow-wrap: anywhere;
   min-height: 38px;
 }
@@ -889,19 +932,27 @@ aside .sectionhead h3[lang="en"] {
   min-width: 28px;
   min-height: 28px;
 }
-dialog .colorchoices {
-  display: grid;
-  grid-template-columns: repeat(6, 32px);
+.google-event-color-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  row-gap: 0.25rem;
 }
-dialog .colorchoices button {
-  width: 32px;
-  height: 32px;
+.event-colorchoices {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  gap: 0.25rem 0;
+  width: min(100%, 16.25rem);
+  margin-inline: auto;
 }
-dialog .colorchoices button i {
-  width: 19px;
-  height: 19px;
+.event-colorchoices button {
+  width: min(100%, 34px);
+  padding: 0;
+}
+.google-event-color-head + .event-colorchoices {
+  width: 100%;
+  grid-template-columns: repeat(6, minmax(0, 34px));
+  justify-content: space-between;
 }
 .repeat-fields {
   display: flex;
@@ -942,7 +993,9 @@ dialog .colorchoices button i {
 }
 .settings-tabs {
   display: flex;
-  gap: 0.85rem;
+  flex-wrap: wrap;
+  column-gap: 0.85rem;
+  row-gap: 0;
   margin-bottom: 1rem;
   border-bottom: 1px solid var(--line);
 }
@@ -957,6 +1010,14 @@ dialog .colorchoices button i {
 }
 .settings-tabs [aria-selected="true"] {
   border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+.account-settings {
+  overflow-wrap: anywhere;
+}
+.account-settings a {
+  display: inline-block;
+  margin-top: 0.85rem;
   color: var(--ink);
 }
 .theme-options {
@@ -1015,6 +1076,121 @@ dialog .colorchoices button i {
 
 .grid [data-day] {
   touch-action: manipulation;
+}
+
+.todo-switches {
+  margin-top: 1rem;
+}
+.week-mast h1 {
+  font-size: clamp(2rem, 7vw, 5rem);
+}
+.week-page {
+  padding-top: 1.25rem;
+}
+.week-page .eyebrow {
+  margin-bottom: 0.75rem;
+}
+.week-tasks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: clamp(0.25rem, 1vw, 0.65rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.week-task-day {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  min-height: 4.25rem;
+  padding: clamp(0.25rem, 1.25vw, 0.8rem);
+}
+.week-task-day .task-list {
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+.week-task-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 2.35rem;
+  margin-bottom: 0.25rem;
+}
+.week-task-day h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.week-task-day h3 button {
+  display: grid;
+  justify-items: start;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.week-task-day h3 time {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.week-task-day [aria-current="date"] span {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.week-task-day .task-title {
+  padding-right: 0;
+  font-size: 0.85rem;
+}
+.week-task-day .task-mark-trigger {
+  position: relative;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  line-height: 1;
+}
+.week-task-day .task-mark-trigger::after {
+  content: "";
+  position: absolute;
+  inset: -4px -3px -4px -5px;
+}
+.week-task-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.week-memos {
+  margin-top: 1.5rem;
+}
+.week-memos article {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.week-memos article h3 {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.week-memos .note {
+  padding-block: 0.35rem 0.85rem;
+}
+@media (max-width: 500px) {
+  .week-task-day .task-list li {
+    gap: 0.2rem;
+  }
+  .week-task-day h3 {
+    font-size: 0.78rem;
+  }
+  .week-task-day .task-title {
+    font-size: 0.75rem;
+  }
 }
 
 .todo-page {
@@ -1125,6 +1301,14 @@ dialog .colorchoices button i {
 .memo-actions {
   justify-content: flex-end;
   margin-top: 0.5rem;
+}
+@media (max-width: 500px), (hover: none) and (pointer: coarse) {
+  /* Mobile Safari zooms when focusing text fields smaller than 16px. */
+  .task-entry input,
+  .todo-page textarea,
+  .todo-editor input {
+    font-size: 16px;
+  }
 }
 @media (max-width: 500px) {
   .top {

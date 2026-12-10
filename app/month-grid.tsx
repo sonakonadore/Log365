@@ -17,7 +17,8 @@ import {
   type Reminder,
 } from "../lib/diary";
 import { eventAccent, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
-import { EventColors, saveRecord, useEnterToSubmit } from "./editor";
+import { saveRecord, useEnterToSubmit } from "./editor";
+import { EventColors } from "./event-colors";
 import { ReminderField } from "./reminder-fields";
 import { RepeatFields } from "./repeat-fields";
 

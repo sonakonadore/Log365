@@ -1,5 +1,5 @@
 "use client";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import {
   defaultTheme,
   marks,
@@ -9,9 +9,38 @@ import {
 } from "../lib/diary";
 import { GoogleSettings } from "./google-calendar";
 import { DeviceNotifications } from "./reminder-fields";
+import { chatGPTSignOutPath } from "./auth-paths";
 
 type Settings = Extract<Entry, { kind: "settings" }>;
-const sections = ["화면 테마", "알림·배점", "Google Calendar"] as const;
+const sections = ["화면 테마", "알림·배점", "Google Calendar", "account"] as const;
+
+function AccountSettings() {
+  const [email, setEmail] = useState<string | null>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/account", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const account = await response.json() as { email: string };
+        if (!controller.signal.aborted) setEmail(account.email);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEmail(null);
+      });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <div className="account-settings">
+      <p className="fieldname">ChatGPT 로그인 이메일</p>
+      <p role="status">
+        {email === undefined ? "계정 확인 중…" : email ?? "로그인 이메일을 불러오지 못했어요."}
+      </p>
+      <a href={chatGPTSignOutPath()} target="_top">로그아웃</a>
+    </div>
+  );
+}
 
 export function SettingsFields({
   data,
@@ -119,6 +148,9 @@ export function SettingsFields({
       )}
       {!localOnly && <div id="settings-pane-2" role="tabpanel" aria-labelledby="settings-tab-2" hidden={tab!==2}>
         {tab===2 && <GoogleSettings />}
+      </div>}
+      {!localOnly && <div id="settings-pane-3" role="tabpanel" aria-labelledby="settings-tab-3" hidden={tab !== 3}>
+        {tab === 3 && <AccountSettings />}
       </div>}
     </>
   );

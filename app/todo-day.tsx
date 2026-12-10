@@ -3,8 +3,8 @@ import { Popover } from "@base-ui/react/popover";
 import { useState } from "react";
 import { marks, type Item, type Mark } from "../lib/diary";
 import { saveRecord } from "./editor";
+import { useMemoAutosave } from "./memo-autosave";
 
-type Draft = { text: string; version: number };
 const markLabels: Record<Mark, string> = {
   "": "표시 없음",
   "✓": "완료",
@@ -12,10 +12,11 @@ const markLabels: Record<Mark, string> = {
   "×": "미완료",
 };
 
-function TaskMark({ title, value, locked, onChange }: {
+function TaskMark({ title, value, locked, compact, onChange }: {
   title: string;
   value: Mark;
   locked: boolean;
+  compact: boolean;
   onChange: (mark: Mark) => void;
 }) {
   return (
@@ -34,7 +35,7 @@ function TaskMark({ title, value, locked, onChange }: {
           side="bottom"
           align="start"
           sideOffset={({ anchor }) => -anchor.height}
-          collisionAvoidance={{ side: "none", align: "none" }}
+          collisionAvoidance={{ side: "none", align: compact ? "shift" : "none" }}
         >
           <Popover.Popup className="task-mark-options" aria-label={`${title} 상태 선택`}>
             {marks.slice(1).map((mark) => (
@@ -56,35 +57,53 @@ function TaskMark({ title, value, locked, onChange }: {
   );
 }
 
-export function TodoDay({
-  day,
-  items,
-  ready,
-  hidden,
-  onEdit,
-  onChanged,
-}: {
+type DayTasksProps = {
   day: string;
   items: Item[];
   ready: boolean;
-  hidden: boolean;
+  hidden?: boolean;
   onEdit: (item: Item) => void;
   onChanged: () => Promise<void>;
-}) {
+};
+
+export function newTodo(day: string, title = "", weekly = false): Item {
+  return {
+    id: "todo-" + Date.now() + "-" + crypto.randomUUID(),
+    version: 0,
+    data: {
+      kind: "todo",
+      day,
+      title,
+      mark: "",
+      ...(weekly ? { weekly: true } : {}),
+    },
+  };
+}
+
+export function tasksForDay(items: Item[], day: string, weekly = false) {
+  return items.filter(({ data }) =>
+    data.kind === "todo" && data.day === day && Boolean(data.weekly) === weekly);
+}
+
+export function DayTasks({
+  day,
+  items,
+  ready,
+  hidden = false,
+  onEdit,
+  onChanged,
+  listOnly = false,
+  weekly = false,
+  compact = false,
+  rowCount = 0,
+}: DayTasksProps & { listOnly?: boolean; weekly?: boolean; compact?: boolean; rowCount?: number }) {
   const [titles, setTitles] = useState<Record<string, string>>({});
-  const [memos, setMemos] = useState<Record<string, Draft | undefined>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
-  const tasks = items
-    .filter((r) => r.data.kind === "todo" && r.data.day === day)
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const noteId = "note-" + day;
-  const note = items.find((r) => r.id === noteId);
-  const savedText = note?.data.kind === "note" ? note.data.text : "";
-  const draft = memos[day];
+  const tasks = tasksForDay(items, day, weekly).sort((a, b) => a.id.localeCompare(b.id));
   const title = titles[day] ?? "";
   const locked = busy || !ready;
-  async function write(action: () => Promise<void>, after?: () => void) {
+  async function write(action: () => Promise<unknown>, after?: () => void) {
     if (locked) return;
     setBusy(true);
     setFailure({ day, message: "" });
@@ -101,91 +120,86 @@ export function TodoDay({
       setBusy(false);
     }
   }
-  function discardMemo() {
-    setMemos((prev) => ({ ...prev, [day]: undefined }));
-  }
+  return (
+    <>
+      <ul className="task-list">
+        {!hidden && tasks.map((item) => {
+          const task = item.data;
+          if (task.kind !== "todo") return null;
+          return (
+            <li key={item.id}>
+              <TaskMark
+                title={task.title}
+                value={task.mark}
+                locked={locked}
+                compact={compact}
+                onChange={(mark) => void write(() => saveRecord(item, { ...task, mark }))}
+              />
+              <button className="task-title" disabled={locked} onClick={() => onEdit(item)}>
+                {task.title}
+              </button>
+            </li>
+          );
+        })}
+        {Array.from({ length: Math.max(0, rowCount - tasks.length) }, (_, index) => (
+          <li key={index} aria-hidden="true" />
+        ))}
+      </ul>
+      {!listOnly && (
+        <form
+          className="task-entry"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!title.trim()) return;
+            const item = newTodo(day, title.trim());
+            void write(
+              () => saveRecord(item, item.data),
+              () => setTitles((prev) => ({ ...prev, [day]: "" })),
+            );
+          }}
+        >
+          <input
+            aria-label="새 할 일"
+            required
+            maxLength={160}
+            value={title}
+            disabled={!ready}
+            readOnly={busy}
+            onChange={(e) => setTitles({ ...titles, [day]: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.nativeEvent.isComposing)
+                e.preventDefault();
+            }}
+          />
+          <button disabled={locked || !title.trim()}>추가</button>
+        </form>
+      )}
+      {listOnly && !compact && ready && tasks.length === 0 && <p className="muted">할 일이 없어요.</p>}
+      {failure.day === day && failure.message && <p role="alert">{failure.message}</p>}
+    </>
+  );
+}
+
+export function TodoDay({
+  day,
+  items,
+  ready,
+  hidden,
+  onEdit,
+  onChanged,
+  onMemoSaved,
+}: DayTasksProps & { onMemoSaved: Parameters<typeof useMemoAutosave>[3] }) {
+  const note = items.find((r) => r.id === "note-" + day);
+  const savedText = note?.data.kind === "note" ? note.data.text : "";
+  const memo = useMemoAutosave(day, savedText, note?.version ?? 0, onMemoSaved);
   return (
     <section hidden={hidden} aria-label="날짜별 할 일과 메모">
       <div className="todo-page">
         <section>
           <h2 lang="en">to-do</h2>
-          <ul className="task-list">
-            {!hidden && tasks.map((item) => {
-              const task = item.data;
-              if (task.kind !== "todo") return null;
-              return (
-                <li key={item.id}>
-                  <TaskMark
-                    title={task.title}
-                    value={task.mark}
-                    locked={locked}
-                    onChange={(mark) => void write(() => saveRecord(item, { ...task, mark }))}
-                  />
-                  <button
-                    className="task-title"
-                    disabled={locked}
-                    onClick={() => onEdit(item)}
-                  >
-                    {task.title}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <form
-            className="task-entry"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!title.trim()) return;
-              const id = "todo-" + Date.now() + "-" + crypto.randomUUID();
-              void write(
-                () =>
-                  saveRecord(
-                    { id, version: 0 },
-                    {
-                      kind: "todo",
-                      day,
-                      title: title.trim(),
-                      mark: "",
-                    },
-                  ),
-                () => setTitles((prev) => ({ ...prev, [day]: "" })),
-              );
-            }}
-          >
-            <input
-              aria-label="새 할 일"
-              required
-              maxLength={160}
-              value={title}
-              disabled={!ready}
-              readOnly={busy}
-              onChange={(e) => setTitles({ ...titles, [day]: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && e.nativeEvent.isComposing)
-                  e.preventDefault();
-              }}
-            />
-            <button disabled={locked || !title.trim()}>추가</button>
-          </form>
+          <DayTasks day={day} items={items} ready={ready} hidden={hidden} onEdit={onEdit} onChanged={onChanged} />
         </section>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!draft) return;
-            const data = draft.text.trim()
-              ? { kind: "note" as const, day, text: draft.text }
-              : null;
-            if (!data && !draft.version) {
-              discardMemo();
-              return;
-            }
-            void write(
-              () => saveRecord({ id: noteId, version: draft.version }, data),
-              discardMemo,
-            );
-          }}
-        >
+        <div>
           <h2>
             <label htmlFor="daily-memo" lang="en">
               memo
@@ -195,17 +209,12 @@ export function TodoDay({
             id="daily-memo"
             rows={8}
             maxLength={6000}
-            disabled={locked}
-            value={draft?.text ?? savedText}
-            onChange={(e) =>
-              setMemos({
-                ...memos,
-                [day]: {
-                  text: e.target.value,
-                  version: draft?.version ?? note?.version ?? 0,
-                },
-              })
-            }
+            disabled={!ready}
+            value={memo.text}
+            onChange={(e) => memo.change(e.currentTarget.value)}
+            onCompositionStart={memo.beginComposition}
+            onCompositionEnd={(e) => memo.endComposition(e.currentTarget.value)}
+            onBlur={memo.flush}
             onKeyDown={(e) => {
               if (
                 !e.nativeEvent.isComposing &&
@@ -213,25 +222,18 @@ export function TodoDay({
                 e.key === "Enter"
               ) {
                 e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
+                memo.flush();
               }
             }}
           />
-          {draft && (
-            <div className="memo-actions">
-              <button type="button" lang="en" disabled={locked} onClick={discardMemo}>
-                cancel
-              </button>
-              <button className="primary" lang="en" disabled={locked}>
-                save
-              </button>
-            </div>
-          )}
-        </form>
+          <div className="memo-actions">
+            {memo.error ? <small role="alert">{memo.error}</small> : (
+              <small className="muted" role="status">{memo.pending ? "저장 중…" : savedText ? "자동 저장됨" : "자동 저장"}</small>
+            )}
+            {memo.retry && <button type="button" onClick={memo.retry}>다시 시도</button>}
+          </div>
+        </div>
       </div>
-      {failure.day === day && failure.message && (
-        <p role="alert">{failure.message}</p>
-      )}
     </section>
   );
 }

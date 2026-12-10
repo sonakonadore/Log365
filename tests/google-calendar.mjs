@@ -5,7 +5,24 @@ import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { calendarRequest } from "../lib/google/service.ts";
 import { scopes } from "../lib/google/auth.ts";
-import { displayEvent, projectEvent, windowFor } from "../lib/google/events.ts";
+import { adjustEndAfterStart, displayEvent, eventAccent, projectEvent, validateFields, windowFor } from "../lib/google/events.ts";
+import { palette } from "../lib/diary.ts";
+
+const timingDraft = { title: "Timing", allDay: false, day: "2032-12-31", start: "09:00", endDay: "2032-12-31", end: "10:00" };
+assert.deepEqual(adjustEndAfterStart(timingDraft), timingDraft);
+for (const [start, endDay, end] of [
+  ["10:00", "2032-12-31", "11:00"],
+  ["14:30", "2032-12-31", "15:30"],
+  ["23:45", "2033-01-01", "00:45"],
+]) {
+  const adjusted = adjustEndAfterStart({ ...timingDraft, start });
+  assert.deepEqual(adjusted, { ...timingDraft, start, endDay, end });
+  validateFields(adjusted);
+}
+const overnight = { ...timingDraft, endDay: "2033-01-01", end: "00:15", start: "23:45" };
+assert.deepEqual(adjustEndAfterStart(overnight), overnight);
+const allDayMoved = { ...timingDraft, allDay: true, day: "2033-01-01" };
+assert.deepEqual(adjustEndAfterStart(allDayMoved), { ...allDayMoved, endDay: "2033-01-01" });
 
 const sql = new DatabaseSync(":memory:");
 for (const name of ["0000_free_cobalt_man", "0001_event_reminders", "0002_google_calendar_connection", "0003_calendar_sharing"])
@@ -166,6 +183,14 @@ async function google(url, init) {
       assert.notEqual(Boolean(merged.date), Boolean(merged.dateTime));
       patch[k] = getTime(merged);
     }
+  if (patch.extendedProperties?.private) {
+    const properties = { ...e.extendedProperties?.private };
+    for (const [key, value] of Object.entries(patch.extendedProperties.private)) {
+      if (value === null) delete properties[key];
+      else properties[key] = value;
+    }
+    patch.extendedProperties = { ...e.extendedProperties, private: properties };
+  }
   Object.assign(e, patch, { etag: '"' + nextVersion++ + '"' });
   return json(e);
 }
@@ -407,7 +432,20 @@ const renamed = await val(change("update", colored, { ...fields, title: "Renamed
 assert.equal(renamed.colorId, "3");
 const cleared = await val(change("update", renamed, { ...fields, colorId: null }));
 assert.equal(cleared.colorId, undefined);
-await val(change("delete", cleared));
+assert.equal((await change("update", cleared, { ...fields, filterColor: 12 })).status, 400);
+events.get(externalId).extendedProperties = { private: { existingProperty: "preserved" } };
+let selectedColor = cleared;
+for (const filterColor of palette.keys()) {
+  selectedColor = await val(change("update", selectedColor, { ...fields, filterColor }));
+  const fromList = (await val(req("owner", list))).find(e => e.eventId === externalId);
+  const displayed = displayEvent(fromList);
+  assert.equal(displayed.data.color, filterColor);
+  assert.equal(eventAccent(displayed), palette[filterColor]);
+  const privateProperties = events.get(externalId).extendedProperties.private;
+  assert.equal(privateProperties.log365Color, filterColor === 3 ? "3" : undefined);
+  assert.equal(privateProperties.existingProperty, "preserved");
+}
+await val(change("delete", selectedColor));
 assert(!events.has(externalId));
 assert(events.has(restored.eventId));
 // Existing events are addressed by their original Google ID, including repeat exceptions.

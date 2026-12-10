@@ -324,7 +324,7 @@ async function run(
         ...(testing
           ? {
               reminders: { useDefault: false, overrides: [] },
-              extendedProperties: { private: { log365Test: marker } },
+              extendedProperties: { private: { ...body.extendedProperties?.private, log365Test: marker } },
             }
           : {}),
       },

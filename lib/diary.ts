@@ -73,7 +73,7 @@ export type Entry =
       reminder?: Reminder;
     }
   | { kind: "goal"; period: string; slot: number; title: string; mark: Mark }
-  | { kind: "todo"; day: string; title: string; mark: Mark }
+  | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true }
   | { kind: "note"; day: string; text: string }
   | { kind: "settings"; weights: number[]; theme?: Theme };
 export type Item = { id: string; version: number; data: Entry };
@@ -147,6 +147,8 @@ export function validEntry(id: string, data: Entry): boolean {
       return (
         /^todo-\d{13}-[a-f0-9-]{36}$/.test(id) &&
         validDay(data.day) &&
+        (data.weekly === undefined ||
+          (data.weekly === true && asDate(data.day).getDay() === 1)) &&
         shortText(data.title, 160) &&
         marks.includes(data.mark)
       );
@@ -187,6 +189,10 @@ export function shift(day: string, days: number) {
   const date = asDate(day);
   date.setDate(date.getDate() + days);
   return keyDate(date);
+}
+export function weekDays(day: string) {
+  const daysSinceMonday = (asDate(day).getDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, index) => shift(day, index - daysSinceMonday));
 }
 export function calendarDays(month: string) {
   const first = asDate(month + "-01");

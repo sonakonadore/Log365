@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Settings } from "lucide-react";
 import { calendarApi, GoogleContext, GoogleEditor, GoogleWelcome, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
-import { eventAccent, googleColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
+import { eventAccent, googleFilterColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { Editor } from "./editor";
 import { CalendarViews } from "./calendar-views";
 import { MonthGrid } from "./month-grid";
-import { TodoDay } from "./todo-day";
+import { DayTasks, TodoDay } from "./todo-day";
+import { DailyLogSection } from "./daily-log-section";
 import { SharePage } from "./share-page";
+import { WeekPage, weekHeading } from "./week-page";
 import {
   asDate,
   validDay,
@@ -16,6 +18,7 @@ import {
   englishDayHeading,
   occurrenceInRange,
   shift,
+  weekDays,
   defaults,
   defaultTheme,
   isTheme,
@@ -154,15 +157,17 @@ function GoalList({
   goals,
   ready,
   onEdit,
+  cards = false,
 }: {
   goals: Goal[];
   ready: boolean;
   onEdit: (goal: Goal) => void;
+  cards?: boolean;
 }) {
   return (
-    <ol className="goal-list">
+    <ol className={cards ? "goal-list goal-cards" : "goal-list"}>
       {goals.map((g) => (
-        <li key={g.slot}>
+        <li key={g.slot} className={cards ? "glass-panel" : undefined}>
           <button
             disabled={!ready}
             aria-label={g.title ? undefined : g.slot + 1 + "번째 목표 입력"}
@@ -191,6 +196,7 @@ export default function Home() {
   const [googleReturn, setGoogleReturn] = useState<ConnectionResult | null>(null);
   const [savedTheme, setSavedTheme] = useState<Theme | null>(null);
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
+  const [todoMode, setTodoMode] = useState<"day" | "week">("day");
   const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState("");
   const [day, setDay] = useState(""),
@@ -208,7 +214,10 @@ export default function Home() {
     year = month.slice(0, 4),
     period = scope === "year" ? year : month;
   const overview = view === "goals" && scope === "overview";
-  const query = day ? (overview ? "goalYear=" + year : "month=" + month) : "";
+  const weekly = view === "todo" && todoMode === "week";
+  const week = day && weekly ? weekDays(day) : [];
+  const query = !day ? "" : weekly ? "week=" + week[0]
+    : overview ? "goalYear=" + year : "month=" + month;
   const ticket = useRef(0),
     activeQuery = useRef(query),
     focusDate = useRef(false);
@@ -238,6 +247,7 @@ export default function Home() {
     const requested = params.get("view");
     const requestedView = tabs.find(tab => tab.view === (requested === "share" ? "friends" : requested));
     if (requestedView) setView(requestedView.view);
+    if (requested === "todo" && params.get("mode") === "week") setTodoMode("week");
     const requestedDay = params.get("day");
     const initial = validDay(requestedDay) ? requestedDay : keyDate(new Date());
     setCalendarMonth(initial.slice(0, 7));
@@ -298,6 +308,15 @@ export default function Home() {
     }
   }, [day, view]);
   const ready = !!query && loaded === query;
+  function memoSaved(item: Pick<Item, "id" | "version">, data: Extract<Entry, { kind: "note" }> | null, version: number) {
+    setItems(current => {
+      const existing = current.find(record => record.id === item.id);
+      if (existing && existing.version > (data ? version : item.version)) return current;
+      const remaining = current.filter(record => record.id !== item.id);
+      return data ? [...remaining, { id: item.id, data, version }] : remaining;
+    });
+    void refresh();
+  }
   const google = useGoogleCalendar(month, ready && !auth);
   async function moveGoogle(event: GoogleEvent, days: number) {
     const { calendarId, generation } = google.state;
@@ -457,7 +476,7 @@ export default function Home() {
     today = keyDate(new Date());
   const headingDate = view === "calendar" ? asDate(month + "-01") : date;
   const signInHref = "/signin-with-chatgpt?" + new URLSearchParams({
-    return_to: "/?" + new URLSearchParams({ day, view }),
+    return_to: "/?" + new URLSearchParams(weekly ? { day, view, mode: "week" } : { day, view }),
   });
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
@@ -484,7 +503,7 @@ export default function Home() {
   function turn(amount: number) {
     if (view === "calendar") return turnCalendar(amount);
     if (view === "todo") {
-      jumpTo(shift(day, amount));
+      jumpTo(shift(day, amount * (weekly ? 7 : 1)));
       return;
     }
     jumpTo(
@@ -551,11 +570,11 @@ export default function Home() {
         </div>
       </header>
       <main>
-        <div className={view === "friends" ? "mast share-mast" : "mast"}>
+        <div className={view === "friends" ? "mast share-mast" : weekly ? "mast week-mast" : "mast"}>
           <div>
             <p className="eyebrow">
               {view === "todo"
-                ? weekday(date)
+                ? (weekly ? "WEEKLY LOG" : weekday(date))
                 : view === "calendar"
                   ? "MONTHLY PLANNER"
                   : view === "friends" ? "FRIENDS" : "GOAL JOURNAL"}{" "}
@@ -563,7 +582,7 @@ export default function Home() {
             </p>
             <h1>
               {view === "todo"
-                ? englishDayHeading(date)
+                ? (weekly ? weekHeading(week) : englishDayHeading(date))
                 : view === "goals" && scope !== "month"
                   ? year
                   : headingDate.toLocaleDateString("en-US", { month: "long" })}
@@ -573,7 +592,7 @@ export default function Home() {
           <div className="navigate">
             <button
               className="period-arrow"
-              aria-label={view === "todo" ? "이전 날" : "이전 기간"}
+              aria-label={weekly ? "이전 주" : view === "todo" ? "이전 날" : "이전 기간"}
               onClick={() => turn(-1)}
             >
               <svg
@@ -588,7 +607,7 @@ export default function Home() {
             </button>
             <button
               className="period-arrow"
-              aria-label={view === "todo" ? "다음 날" : "다음 기간"}
+              aria-label={weekly ? "다음 주" : view === "todo" ? "다음 날" : "다음 기간"}
               onClick={() => turn(1)}
             >
               <svg
@@ -669,8 +688,7 @@ export default function Home() {
                 <p className="eyebrow">DAILY LOG</p>
                 <DailyDate date={date} />
               </header>
-              <div className="sectionhead">
-                <h3 lang="en">AGENDA</h3>
+              <DailyLogSection title="AGENDA" action={
                 <button
                   className="plain log-add"
                   aria-label="선택한 날짜에 일정 추가"
@@ -680,22 +698,32 @@ export default function Home() {
                 >
                   +
                 </button>
-              </div>
-              <div className="agenda">
-                {daily.map((r) => (
-                  <button
-                    key={r.id}
-                    data-event={r.id}
-                    onClick={() => openEvent(r)}
-                  >
-                    <i style={{ backgroundColor: eventAccent(r) }} />
-                    <span>{eventLabel(r.data)}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
-                    {!r.data.time && <small className="all-day-label">종일</small>}
-                  </button>
-                ))}
-              </div>
-              <div className="sectionhead ruled">
-                <h3 lang="en">JOURNAL</h3>
+              }>
+                <div className="agenda">
+                  {daily.map((r) => (
+                    <button
+                      key={r.id}
+                      data-event={r.id}
+                      onClick={() => openEvent(r)}
+                    >
+                      <i style={{ backgroundColor: eventAccent(r) }} />
+                      <span>{eventLabel(r.data)}{google.state.calendarId && <small>{r.google ? "Google" : "Log365"}</small>}</span>
+                      {!r.data.time && <small className="all-day-label">종일</small>}
+                    </button>
+                  ))}
+                </div>
+              </DailyLogSection>
+              <DailyLogSection title="TO-DO" ruled>
+                <DayTasks
+                  day={day}
+                  items={rows}
+                  ready={ready}
+                  listOnly
+                  onEdit={(item) => edit(item.id, item.data)}
+                  onChanged={refresh}
+                />
+              </DailyLogSection>
+              <DailyLogSection title="JOURNAL" ruled action={
                 <button
                   className="plain log-add"
                   aria-label={note ? "하루 기록 편집" : "하루 기록 추가"}
@@ -707,8 +735,9 @@ export default function Home() {
                 >
                   +
                 </button>
-              </div>
-              {note?.kind === "note" && <p className="note">{note.text}</p>}
+              }>
+                {note?.kind === "note" && <p className="note">{note.text}</p>}
+              </DailyLogSection>
               <button
                 className="goaljump"
                 aria-expanded={monthGoalsOpen}
@@ -810,12 +839,31 @@ export default function Home() {
                     .map((m, i) => m + " " + settings.weights[i] + "점")
                     .join("　")}
                 </p>
-                <GoalList goals={slots} ready={ready} onEdit={openGoal} />
+                <GoalList goals={slots} ready={ready} onEdit={openGoal} cards={scope === "month"} />
                 <GoalScore goals={slots} weights={settings.weights} />
               </>
             )}
           </section>
         )}
+        {view === "todo" && (
+          <div className="switches todo-switches" role="group" aria-label="할 일 보기">
+            <button type="button" aria-pressed={!weekly} onClick={() => setTodoMode("day")}>일간</button>
+            <button type="button" aria-pressed={weekly} onClick={() => setTodoMode("week")}>주간</button>
+          </div>
+        )}
+        {!auth && weekly && (ready ? (
+          <WeekPage
+            dates={week}
+            selectedDay={day}
+            items={rows}
+            onOpenDay={(date) => {
+              jumpTo(date);
+              setTodoMode("day");
+            }}
+            onEdit={(item) => edit(item.id, item.data)}
+            onChanged={refresh}
+          />
+        ) : <p className="muted" role="status">{status}</p>)}
         {auth && view === "todo" && (
           <section className="todo-page" aria-label="날짜별 할 일과 메모">
             <div>
@@ -828,12 +876,13 @@ export default function Home() {
         )}
         {!auth && (
           <TodoDay
-            hidden={view !== "todo"}
+            hidden={view !== "todo" || weekly}
             day={day}
             items={rows}
             ready={ready}
             onEdit={(r) => edit(r.id, r.data)}
             onChanged={refresh}
+            onMemoSaved={memoSaved}
           />
         )}
         {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go} />}
@@ -873,7 +922,7 @@ export default function Home() {
       )}
       {googleDraft && <GoogleEditor draft={googleDraft} close={()=>setGoogleDraft(null)} local={fields=>{
         setGoogleDraft(null);
-        edit("event-"+crypto.randomUUID(),{kind:"event",title:fields.title,day:fields.day,endDay:fields.endDay,time:fields.allDay?"":fields.start,color:googleColor(fields.colorId)?.filter ?? filter[0] ?? 0});
+        edit("event-"+crypto.randomUUID(),{kind:"event",title:fields.title,day:fields.day,endDay:fields.endDay,time:fields.allDay?"":fields.start,color:googleFilterColor(fields) ?? filter[0] ?? 0});
       }} />}
       {help && <Help close={() => setHelp(false)} />}
       {!auth && <GoogleWelcome available={google.state.configured && !google.state.connected && !google.state.testing}
