@@ -1794,3 +1794,6 @@ aside .sectionhead h3[lang="en"] {
 .week-task-day .task-list > li[data-task-id] { padding: .35rem .2rem; gap: .2rem; }
 .week-task-day .task-grip { padding: 0; font-size: .75rem; min-width: 0; }
 .goal-list > li > button { padding-inline: .75rem; }
+
+.month-summary li button, #calendar-month-goals li button { padding-inline: .75rem; gap: .6rem; text-align: left; }
+.month-summary li button > b, #calendar-month-goals li button > b, .goal-list li button > b { order: -1; flex: 0 0 1.125rem; margin-left: 0; text-align: center; }
