@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { calendarRequest } from "../lib/google/service.ts";
 import { scopes } from "../lib/google/auth.ts";
 import { adjustEndAfterStart, displayEvent, eventAccent, projectEvent, validateFields, windowFor } from "../lib/google/events.ts";
-import { palette } from "../lib/diary.ts";
+import { palette, paletteOrder, colorGroup } from "../lib/diary.ts";
 
 const timingDraft = { title: "Timing", allDay: false, day: "2032-12-31", start: "09:00", endDay: "2032-12-31", end: "10:00" };
 assert.deepEqual(adjustEndAfterStart(timingDraft), timingDraft);
@@ -432,8 +432,12 @@ const renamed = await val(change("update", colored, { ...fields, title: "Renamed
 assert.equal(renamed.colorId, "3");
 const cleared = await val(change("update", renamed, { ...fields, colorId: null }));
 assert.equal(cleared.colorId, undefined);
-assert.equal((await change("update", cleared, { ...fields, filterColor: 12 })).status, 400);
+assert.equal((await change("update", cleared, { ...fields, filterColor: 14 })).status, 400);
 events.get(externalId).extendedProperties = { private: { existingProperty: "preserved" } };
+assert.equal(paletteOrder.length, 12);
+assert.equal(new Set(paletteOrder.map(id => palette[id])).size, 12);
+assert.deepEqual(colorGroup(4), [4, 5]);
+assert.deepEqual(colorGroup(8), [8, 9]);
 let selectedColor = cleared;
 for (const filterColor of palette.keys()) {
   selectedColor = await val(change("update", selectedColor, { ...fields, filterColor }));
@@ -442,7 +446,7 @@ for (const filterColor of palette.keys()) {
   assert.equal(displayed.data.color, filterColor);
   assert.equal(eventAccent(displayed), palette[filterColor]);
   const privateProperties = events.get(externalId).extendedProperties.private;
-  assert.equal(privateProperties.log365Color, filterColor === 3 ? "3" : undefined);
+  assert.equal(privateProperties.log365Color, [3, 12, 13].includes(filterColor) ? String(filterColor) : undefined);
   assert.equal(privateProperties.existingProperty, "preserved");
 }
 await val(change("delete", selectedColor));
