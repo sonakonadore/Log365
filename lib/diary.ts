@@ -73,7 +73,7 @@ export type Entry =
       reminder?: Reminder;
     }
   | { kind: "goal"; period: string; slot: number; title: string; mark: Mark }
-  | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true }
+  | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true; order?: number }
   | { kind: "note"; day: string; text: string }
   | { kind: "settings"; weights: number[]; theme?: Theme };
 export type Item = { id: string; version: number; data: Entry };
@@ -147,6 +147,7 @@ export function validEntry(id: string, data: Entry): boolean {
       return (
         /^todo-\d{13}-[a-f0-9-]{36}$/.test(id) &&
         validDay(data.day) &&
+        (data.order === undefined || (typeof data.order === "number" && Number.isFinite(data.order))) &&
         (data.weekly === undefined ||
           (data.weekly === true && asDate(data.day).getDay() === 1)) &&
         shortText(data.title, 160) &&
