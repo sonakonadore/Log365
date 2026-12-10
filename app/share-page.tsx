@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
 import { FriendCodeForm, OwnFriendCode } from "./friend-code-form";
-import { calendarDays, eventLabel, occurrenceInRange, palette, validDay } from "../lib/diary";
+import { calendarDays, eventLabel, occurrenceInRange, palette, paletteOrder, colorGroup, validDay } from "../lib/diary";
 import { groupDiaryTextLimit, maxShareMembers, type Group, type GroupDiaryEntry, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
 
 class ShareApiError extends Error {
@@ -170,13 +170,20 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
       </div>
       {rule.scope === "colors" && (
         <div className="colorchoices" role="group" aria-label="공유할 색상">
-          {palette.map((color, i) => (
-            <button key={color} type="button" aria-label={`색상 ${i + 1} 공유`}
-              aria-pressed={rule.colors.includes(i)}
-              onClick={() => setDraft({ ...rule, colors: toggle(rule.colors, i) })}>
-              <i style={{ backgroundColor: color }} />
-            </button>
-          ))}
+          {paletteOrder.map((i, position) => {
+            const group = colorGroup(i);
+            const all = group.every(color => rule.colors.includes(color));
+            const any = group.some(color => rule.colors.includes(color));
+            return (
+              <button key={i} type="button" aria-label={`색상 ${position + 1} 공유`}
+                aria-pressed={all ? true : any ? "mixed" : false}
+                onClick={() => setDraft({ ...rule, colors: any
+                  ? rule.colors.filter(color => !group.includes(color))
+                  : [...rule.colors, ...group] })}>
+                <i style={{ backgroundColor: palette[i] }} />
+              </button>
+            );
+          })}
         </div>
       )}
       <button type="submit" disabled={busy || !draft}>공유 범위 저장</button>
