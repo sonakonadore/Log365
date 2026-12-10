@@ -25,6 +25,8 @@ import {
   keyDate,
   marks,
   palette,
+  paletteOrder,
+  canonicalColor,
   type Entry,
   type Item,
   type Theme,
@@ -480,7 +482,7 @@ export default function Home() {
   });
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
-    .filter(r => !filter.length || filter.includes(r.data.color))
+    .filter(r => !filter.length || filter.includes(canonicalColor(r.data.color)))
     .sort(
       (a, b) =>
         a.data.time.localeCompare(b.data.time) ||
@@ -664,10 +666,10 @@ export default function Home() {
                   </button>
                 </div>
                 <div className="colorchoices">
-                  {palette.map((p, i) => (
+                  {paletteOrder.map((i, position) => (
                     <button
                       key={i}
-                      aria-label={`색상 ${i + 1} 필터`}
+                      aria-label={`색상 ${position + 1} 필터`}
                       aria-pressed={filter.includes(i)}
                       onClick={() =>
                         setFilter(
@@ -677,7 +679,7 @@ export default function Home() {
                         )
                       }
                     >
-                      <i style={{ backgroundColor: p }} />
+                      <i style={{ backgroundColor: palette[i] }} />
                     </button>
                   ))}
                 </div>
