@@ -1782,3 +1782,15 @@ aside .sectionhead h3[lang="en"] {
   border-color: var(--control-border);
 }
 .share-friend-option input { accent-color: var(--ink); }
+
+/* Task rows: breathing room, leading status and independent reorder handle. */
+.task-list > li[data-task-id] { display: flex; align-items: center; padding: .55rem .75rem; gap: .55rem; }
+.task-list .task-title { flex: 1; text-align: left; }
+.task-list .task-mark-trigger { order: -1; }
+.task-grip { flex: none; border: 0; background: transparent; color: var(--muted); padding: .2rem; cursor: grab; touch-action: none; user-select: none; }
+.task-grip:active { cursor: grabbing; }
+.task-list li[data-dragging] { opacity: .5; }
+.task-list li[data-drop-target] { outline: 1px dashed var(--muted); outline-offset: -1px; }
+.week-task-day .task-list > li[data-task-id] { padding: .35rem .2rem; gap: .2rem; }
+.week-task-day .task-grip { padding: 0; font-size: .75rem; min-width: 0; }
+.goal-list > li > button { padding-inline: .75rem; }
