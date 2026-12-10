@@ -9,10 +9,15 @@ import {
 
 export const zone = "Asia/Seoul";
 // Google has one green ID for the two greens in the Log365 palette.
-const googleColorIds: readonly string[] = ["11", "6", "5", "10", "10", "2", "7", "9", "1", "3", "4", "8"];
-const limeIndex = 3;
+const googleColorIds: readonly string[] = ["11", "6", "5", "10", "10", "2", "7", "9", "1", "3", "4", "8", "6", "8"];
+// Custom Log365 shades sharing a native Google color need an explicit marker.
+const customColorIds = [3, 12, 13];
+function customColorIndex(raw: WireEvent) {
+  const marker = raw.extendedProperties?.private?.log365Color;
+  return customColorIds.find(id => marker === String(id) && raw.colorId === googleColorIds[id]);
+}
 function googleColorIndex(colorId?: string | null) {
-  const index = googleColorIds.lastIndexOf(colorId ?? "");
+  const index = googleColorIds.slice(0, 12).lastIndexOf(colorId ?? "");
   return index === -1 ? null : index;
 }
 export function googleFilterColor(fields: Pick<EventFields, "colorId" | "filterColor">) {
@@ -153,8 +158,7 @@ export function projectEvent(calendarId: string, raw: WireEvent): GoogleEvent {
   return {
     calendarId,
     colorId: googleColorIndex(raw.colorId) === null ? undefined : raw.colorId,
-    filterColor: raw.colorId === googleColorIds[limeIndex] &&
-      raw.extendedProperties?.private?.log365Color === String(limeIndex) ? limeIndex : undefined,
+    filterColor: customColorIndex(raw),
     eventId: raw.id,
     etag: raw.etag,
     title: raw.summary || "(제목 없음)",
@@ -230,10 +234,11 @@ export function eventBody(f: EventFields, original?: GoogleEvent) {
     : f.filterColor === null ? null : googleColorIds[f.filterColor];
   const colorChanged = colorId !== undefined && colorId !== (original?.colorId ?? null);
   if (colorChanged) body.colorId = colorId;
-  if (f.filterColor === limeIndex && original?.filterColor !== limeIndex) {
-    body.extendedProperties = { private: { log365Color: String(limeIndex) } };
-  } else if (original?.filterColor === limeIndex && f.filterColor !== limeIndex &&
-      (f.filterColor !== undefined || colorChanged)) {
+  if (f.filterColor != null && customColorIds.includes(f.filterColor) && original?.filterColor !== f.filterColor) {
+    body.extendedProperties = { private: { log365Color: String(f.filterColor) } };
+  } else if (original?.filterColor != null && customColorIds.includes(original.filterColor) &&
+      (f.filterColor !== undefined || colorChanged) && f.filterColor !== original.filterColor &&
+      (f.filterColor == null || !customColorIds.includes(f.filterColor))) {
     body.extendedProperties = { private: { log365Color: null } };
   }
   if (!original || f.title !== original.title) body.summary = f.title.trim();
