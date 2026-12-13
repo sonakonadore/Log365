@@ -1379,6 +1379,7 @@ aside .sectionhead h3[lang="en"] {
   }
   .view-switch button::after { content: ""; position: absolute; inset: -10px 0; }
   .view-switch button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  [data-mode="month"] .chips { flex-wrap: wrap; }
   [data-mode="schedule"] .week-viewport {
     --week-height: clamp(91px, 14svh, 126px);
     max-height: calc(3 * var(--week-height));

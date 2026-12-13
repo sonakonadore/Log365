@@ -59,6 +59,8 @@ type Props = {
   onChanged: () => Promise<void>;
 };
 
+const visibleEventLimit = 3;
+
 export function MonthGrid({
   day,
   today,
@@ -382,7 +384,7 @@ export function MonthGrid({
                   return (
                     <span
                       className={multi ? "chip span-event" : "chip"}
-                      data-extra={index >= 2 || undefined}
+                      data-extra={index >= visibleEventLimit || undefined}
                       key={r.id}
                       data-chip={r.id}
                       data-movable={movable || undefined}
@@ -407,7 +409,7 @@ export function MonthGrid({
                     </span>
                   );
                 })}
-                {entries.length > 2 && <small>+{entries.length - 2}</small>}
+                {entries.length > visibleEventLimit && <small>+{entries.length - visibleEventLimit}</small>}
               </span>
             </button>
           );
