@@ -1,27 +1,48 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 const weekdays = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 type Mode = "month" | "schedule";
 const preference = "log365.mobile-calendar-view";
+const defaultMode = "schedule";
+const listeners = new Set<() => void>();
+let unsavedMode: Mode | null = null;
+
+function readMode(): Mode {
+  if (unsavedMode) return unsavedMode;
+  try {
+    return localStorage.getItem(preference) === "month" ? "month" : defaultMode;
+  } catch {
+    return defaultMode;
+  }
+}
+
+function subscribeMode(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function saveMode(next: Mode) {
+  try {
+    localStorage.setItem(preference, next);
+    unsavedMode = null;
+  } catch {
+    unsavedMode = next;
+  }
+  for (const listener of listeners) listener();
+}
 
 export function CalendarViews({ day, children }: { day: string; children: ReactNode }) {
-  const [mode, setMode] = useState<Mode>("schedule");
+  const mode = useSyncExternalStore(subscribeMode, readMode, () => defaultMode);
   const viewport = useRef<HTMLDivElement>(null);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(preference) === "month") setMode("month");
-    } catch { /* The switch also works without browser storage. */ }
-  }, []);
 
   useLayoutEffect(() => {
     const area = viewport.current;
     if (!area || mode !== "schedule") return;
     const revealDay = () => {
       if (area.scrollHeight <= area.clientHeight) return;
-      const cell = area.querySelector<HTMLElement>('[aria-pressed="true"][data-day]');
+      const cell = area.querySelector<HTMLElement>('.calendar-cell[data-selected="true"]');
       if (!cell) return;
       const bounds = area.getBoundingClientRect();
       const row = cell.getBoundingClientRect();
@@ -36,8 +57,7 @@ export function CalendarViews({ day, children }: { day: string; children: ReactN
 
   function choose(next: Mode) {
     lastTap.current = null;
-    setMode(next);
-    try { localStorage.setItem(preference, next); } catch { /* Optional preference. */ }
+    saveMode(next);
   }
 
   return (

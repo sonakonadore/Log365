@@ -1,4 +1,5 @@
 "use client";
+import { Popover } from "@base-ui/react/popover";
 import {
   useEffect,
   useLayoutEffect,
@@ -8,6 +9,7 @@ import {
   type PointerEvent,
 } from "react";
 import {
+  asDate,
   daysApart,
   eventLabel,
   eventTime,
@@ -60,6 +62,36 @@ type Props = {
 };
 
 const visibleEventLimit = 3;
+
+function CalendarOverflow({ day, events }: { day: string; events: DisplayEvent[] }) {
+  const label = asDate(day).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
+  return (
+    <Popover.Root>
+      <Popover.Trigger type="button" className="plain calendar-more"
+        aria-label={`${label} 접힌 일정 ${events.length}개 보기`}>
+        +{events.length}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className="calendar-overflow-position" side="bottom" align="start" sideOffset={5}>
+          <Popover.Popup className="calendar-overflow">
+            <div className="sectionhead">
+              <Popover.Title>{label} 추가 일정</Popover.Title>
+              <Popover.Close className="plain" aria-label="닫기">×</Popover.Close>
+            </div>
+            <ul>
+              {events.map(event => (
+                <li key={event.id}>
+                  <span aria-hidden="true" style={{ backgroundColor: eventAccent(event) }} />
+                  {eventLabel(event.data)}
+                </li>
+              ))}
+            </ul>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
 
 export function MonthGrid({
   day,
@@ -231,8 +263,8 @@ export function MonthGrid({
   function cellAt(e: PointerEvent) {
     const cell = document
       .elementFromPoint(e.clientX, e.clientY)
-      ?.closest<HTMLElement>("[data-day]");
-    return cell && grid.current?.contains(cell) ? cell.dataset.day : undefined;
+      ?.closest<HTMLElement>("[data-cell-day]");
+    return cell && grid.current?.contains(cell) ? cell.dataset.cellDay : undefined;
   }
   function move(e: PointerEvent) {
     const g = gesture.current;
@@ -320,98 +352,100 @@ export function MonthGrid({
           });
           const outside = s.slice(0, 7) !== month;
           return (
-            <button
-              key={s}
-              ref={s === day ? selectedCell : undefined}
-              data-day={s}
-              tabIndex={s === day ? 0 : -1}
-              aria-label={s + " 일정 " + entries.length + "개"}
-              aria-current={s === today ? "date" : undefined}
-              aria-pressed={s === day}
-              data-range={
-                (preview && preview[0] <= s && s <= preview[1]) || undefined
-              }
-              className={outside ? "outside" : ""}
-              onPointerDown={(e) => {
-                touchInput.current = e.pointerType === "touch";
-                down(e, s);
-              }}
-              onClick={(e) => {
-                if (e.detail && suppressClick.current) {
-                  suppressClick.current = false;
-                  return;
-                }
-                const chip = (e.target as Element).closest<HTMLElement>(
-                  "[data-chip]",
-                );
-                const item = entries.find((r) => r.id === chip?.dataset.chip);
-                if (item) {
-                  lastTap.current.day = "";
-                  onEdit(item);
-                  return;
-                }
-                if (touchInput.current && e.detail) {
-                  const now = performance.now();
-                  if (
-                    lastTap.current.day === s &&
-                    now - lastTap.current.time <= 400
-                  ) {
-                    lastTap.current.day = "";
-                    quick(s, s);
+            <div key={s} className="calendar-cell" data-cell-day={s}
+              data-selected={s === day || undefined}
+              data-range={(preview && preview[0] <= s && s <= preview[1]) || undefined}>
+              <button
+                ref={s === day ? selectedCell : undefined}
+                data-day={s}
+                tabIndex={s === day ? 0 : -1}
+                aria-label={s + " 일정 " + entries.length + "개"}
+                aria-current={s === today ? "date" : undefined}
+                aria-pressed={s === day}
+                className={outside ? "outside" : ""}
+                onPointerDown={(e) => {
+                  touchInput.current = e.pointerType === "touch";
+                  down(e, s);
+                }}
+                onClick={(e) => {
+                  if (e.detail && suppressClick.current) {
+                    suppressClick.current = false;
                     return;
                   }
-                  lastTap.current = { day: s, time: now };
-                }
-                e.currentTarget.focus({ preventScroll: true });
-                onSelect(s);
-              }}
-              onDoubleClick={(e) => {
-                if (
-                  !touchInput.current &&
-                  !(e.target as Element).closest("[data-chip]")
-                ) {
-                  e.preventDefault();
-                  quick(s, s);
-                }
-              }}
-            >
-              <span className="num">{Number(s.slice(-2))}</span>
-              <span className="chips">
-                {entries.map((r, index) => {
-                  const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
-                  const label = eventLabel(r.data);
-                  const movable = !r.google || (!r.google.readOnly && !r.google.endTimeUnspecified);
-                  return (
-                    <span
-                      className={multi ? "chip span-event" : "chip"}
-                      data-extra={index >= visibleEventLimit || undefined}
-                      key={r.id}
-                      data-chip={r.id}
-                      data-movable={movable || undefined}
-                      onContextMenu={movable ? (e) => e.preventDefault() : undefined}
-                      title={
-                        multi
-                          ? label +
-                            " · " +
-                            r.range.day +
-                            " ~ " +
-                            r.range.endDay
-                          : label
-                      }
-                      style={
-                        multi
-                          ? { backgroundColor: eventAccent(r) + "45" }
-                          : undefined
-                      }
-                    >
-                      <i style={{ backgroundColor: eventAccent(r) }} />
-                      <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
-                    </span>
+                  const chip = (e.target as Element).closest<HTMLElement>(
+                    "[data-chip]",
                   );
-                })}
-                {entries.length > visibleEventLimit && <small>+{entries.length - visibleEventLimit}</small>}
-              </span>
-            </button>
+                  const item = entries.find((r) => r.id === chip?.dataset.chip);
+                  if (item) {
+                    lastTap.current.day = "";
+                    onEdit(item);
+                    return;
+                  }
+                  if (touchInput.current && e.detail) {
+                    const now = performance.now();
+                    if (
+                      lastTap.current.day === s &&
+                      now - lastTap.current.time <= 400
+                    ) {
+                      lastTap.current.day = "";
+                      quick(s, s);
+                      return;
+                    }
+                    lastTap.current = { day: s, time: now };
+                  }
+                  e.currentTarget.focus({ preventScroll: true });
+                  onSelect(s);
+                }}
+                onDoubleClick={(e) => {
+                  if (
+                    !touchInput.current &&
+                    !(e.target as Element).closest("[data-chip]")
+                  ) {
+                    e.preventDefault();
+                    quick(s, s);
+                  }
+                }}
+              >
+                <span className="num">{Number(s.slice(-2))}</span>
+                <span className="chips">
+                  {entries.map((r, index) => {
+                    const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
+                    const label = eventLabel(r.data);
+                    const movable = !r.google || (!r.google.readOnly && !r.google.endTimeUnspecified);
+                    return (
+                      <span
+                        className={multi ? "chip span-event" : "chip"}
+                        data-extra={index >= visibleEventLimit || undefined}
+                        key={r.id}
+                        data-chip={r.id}
+                        data-movable={movable || undefined}
+                        onContextMenu={movable ? (e) => e.preventDefault() : undefined}
+                        title={
+                          multi
+                            ? label +
+                              " · " +
+                              r.range.day +
+                              " ~ " +
+                              r.range.endDay
+                            : label
+                        }
+                        style={
+                          multi
+                            ? { backgroundColor: eventAccent(r) + "45" }
+                            : undefined
+                        }
+                      >
+                        <i style={{ backgroundColor: eventAccent(r) }} />
+                        <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
+                      </span>
+                    );
+                  })}
+                </span>
+              </button>
+              {entries.length > visibleEventLimit && (
+                <CalendarOverflow day={s} events={entries.slice(visibleEventLimit)} />
+              )}
+            </div>
           );
         })}
         {selectedIndex >= 0 && (

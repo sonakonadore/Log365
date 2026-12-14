@@ -258,7 +258,9 @@ h3 {
   border-radius: 0 0 4px 4px;
   overflow: hidden;
 }
-.grid button {
+.grid > button,
+.calendar-cell {
+  --calendar-cell-padding: 5px;
   background-color: color-mix(in srgb, var(--surface) 35%, transparent);
   border: 0;
   border-right: 1px solid var(--line);
@@ -268,14 +270,68 @@ h3 {
   display: flex;
   align-items: flex-start;
   flex-direction: column;
-  padding: 5px;
+  padding: var(--calendar-cell-padding);
   text-align: left;
   overflow: hidden;
 }
-.grid button:focus-visible {
+.calendar-cell {
+  padding: 0;
+}
+.calendar-cell > button[data-day] {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: var(--calendar-cell-padding);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  overflow: hidden;
+}
+.calendar-cell > button[data-day]:has(+ .calendar-more) { padding-block-end: 0; }
+.calendar-cell > .calendar-more {
+  padding: 0 3px;
+  margin: 0 var(--calendar-cell-padding) 3px;
+  min-height: 20px;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+.calendar-overflow-position { z-index: 10; }
+.calendar-overflow {
+  width: min(18rem, calc(100vw - 1.5rem));
+  padding: .65rem .75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+}
+.calendar-overflow .sectionhead { gap: .5rem; }
+.calendar-overflow .sectionhead h2 { font-size: .875rem; }
+.calendar-overflow .sectionhead button { padding: .1rem .3rem; }
+.calendar-overflow ul {
+  overflow: auto;
+  max-height: min(16rem, 45vh);
+  margin: .35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.calendar-overflow li {
+  display: flex;
+  align-items: start;
+  gap: .4rem;
+  padding: .3rem 0;
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.calendar-overflow li > span { flex: 0 0 3px; align-self: stretch; border-radius: 2px; }
+.grid button[data-day]:focus-visible {
   outline-offset: -3px;
 }
-.grid [aria-pressed="true"] {
+.grid > button[aria-pressed="true"],
+.calendar-cell[data-selected] {
   background: linear-gradient(155deg, var(--surface), color-mix(in srgb, var(--selection-fill) 54%, var(--surface)));
 }
 .selection-frame {
@@ -692,7 +748,8 @@ kbd {
   .top {
     gap: 1rem;
   }
-  .grid button {
+  .grid > button,
+  .calendar-cell {
     min-height: 70px;
   }
   .top nav button {
@@ -765,9 +822,10 @@ kbd {
     padding-top: 1rem;
     gap: 1rem;
   }
-  .grid button {
+  .grid > button,
+  .calendar-cell {
+    --calendar-cell-padding: 2px;
     min-height: 61px;
-    padding: 2px;
   }
   .chips {
     flex-direction: row;
@@ -1385,7 +1443,9 @@ aside .sectionhead h3[lang="en"] {
     max-height: calc(3 * var(--week-height));
     overflow-y: auto;
   }
-  [data-mode="schedule"] .grid button { min-height: var(--week-height); }
+  [data-mode="schedule"] .calendar-cell { min-height: var(--week-height); }
+  [data-mode="schedule"] .calendar-more { display: none; }
+  [data-mode="schedule"] .calendar-cell > button[data-day] { padding-block-end: var(--calendar-cell-padding); }
   [data-mode="schedule"] .chips {
     flex-direction: column;
     align-items: stretch;
@@ -1790,8 +1850,22 @@ aside .sectionhead h3[lang="en"] {
 .task-list .task-mark-trigger { order: -1; }
 .task-grip { flex: none; border: 0; background: transparent; color: var(--muted); padding: .2rem; cursor: grab; touch-action: none; user-select: none; }
 .task-grip:active { cursor: grabbing; }
-.task-list li[data-dragging] { opacity: .5; }
-.task-list li[data-drop-target] { outline: 1px dashed var(--muted); outline-offset: -1px; }
+.task-list[data-reordering] > li[data-task-id] {
+  position: relative;
+  transform: translateY(var(--task-shift, 0px));
+}
+.task-list[data-reordering] > li[data-dragging] {
+  z-index: 2;
+  transform: translateY(var(--task-lift, 0px));
+  background: var(--surface);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 17%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-list[data-reordering] > li[data-task-id]:not([data-dragging]) {
+    transition: transform 160ms cubic-bezier(.2, .75, .25, 1);
+  }
+}
 .week-task-day .task-list > li[data-task-id] { padding: .35rem .2rem; gap: .2rem; }
 .week-task-day .task-grip { padding: 0; font-size: .75rem; min-width: 0; }
 .goal-list > li > button { padding-inline: .75rem; }
