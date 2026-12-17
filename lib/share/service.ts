@@ -314,25 +314,28 @@ export async function shareRequest(
         throw new ShareError(400, "공유 캘린더는 최대 " + maxShareMembers + "명이 함께 쓸 수 있어요.");
       const codes = [...new Set(values.map(normalizeCode))];
       const marks = codes.map(() => "?").join(",");
-      const profiles = await db!.prepare(`SELECT owner, code FROM share_profiles WHERE name <> '' AND code IN (${marks})`)
-        .bind(...codes).all<{ owner: string; code: string }>();
+      const profiles = await db!.prepare(`WITH direct_friends(owner) AS (
+        SELECT second FROM share_friends WHERE first = ? AND accepted = 1
+        UNION ALL
+        SELECT first FROM share_friends WHERE second = ? AND accepted = 1
+      )
+      SELECT p.owner, p.code FROM share_profiles p
+      WHERE p.name <> '' AND p.code IN (${marks}) AND (
+        p.owner IN (SELECT owner FROM direct_friends) OR EXISTS (
+          SELECT 1 FROM share_friends f WHERE f.accepted = 1 AND (
+            (f.first = p.owner AND f.second IN (SELECT owner FROM direct_friends)) OR
+            (f.second = p.owner AND f.first IN (SELECT owner FROM direct_friends))
+          )
+        )
+      )`).bind(owner, owner, ...codes).all<{ owner: string; code: string }>();
       const byCode = new Map(profiles.results.map(profile => [profile.code, profile.owner]));
       const candidates = codes.flatMap(code => {
         const id = byCode.get(code);
         return id ? [id] : [];
       });
-      if (candidates.length !== codes.length || candidates.some(id => members.includes(id)))
-        throw invalid();
-
-      const participants = [...members, ...candidates];
-      const slots = participants.map(() => "?").join(",");
-      const links = await db!.prepare(`SELECT first, second FROM share_friends WHERE accepted = 1
-        AND first IN (${slots}) AND second IN (${slots})`)
-        .bind(...participants, ...participants).all<{ first: string; second: string }>();
-      const friends = new Set(links.results.map(({ first, second }) => JSON.stringify([first, second])));
-      if (candidates.some(id => participants.some(other =>
-        other !== id && !friends.has(JSON.stringify(pair(id, other))))))
-        throw new ShareError(403, "초대할 친구는 다른 초대 대상과 기존 멤버 모두와 친구여야 해요.");
+      if (candidates.length !== codes.length)
+        throw new ShareError(403, "친구 코드를 확인해 주세요. 내 친구나 친구의 친구를 초대할 수 있어요.");
+      if (candidates.some(id => members.includes(id))) throw invalid();
       return candidates;
     }
     if (op === "create") {

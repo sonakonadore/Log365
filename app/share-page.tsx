@@ -72,35 +72,46 @@ function InviteFriends({ friends, busy, limit, newGroup = false, submit }: {
   submit: (codes: string[], title: string) => Promise<boolean>;
 }) {
   const [picked, setPicked] = useState<string[]>([]);
-  const codes = picked.filter(code => friends.some(friend => friend.code === code));
+  const [enteredCodes, setEnteredCodes] = useState("");
+  const typed = enteredCodes.split(",").map(code => code.trim().toUpperCase()).filter(Boolean);
+  const codes = [...new Set([...picked.filter(code => friends.some(friend => friend.code === code)), ...typed])];
+  const overLimit = codes.length > limit;
   return (
     <form className="share-invite-form" onSubmit={async event => {
       event.preventDefault();
-      if (busy || !codes.length || codes.length > limit) return;
+      if (busy || !codes.length || overLimit) return;
       const form = event.currentTarget;
       const title = String(new FormData(form).get("title") ?? "").trim();
       if (await submit(codes, title)) {
         setPicked([]);
+        setEnteredCodes("");
         form.reset();
       }
     }}>
       {newGroup && <label>그룹 이름<input name="title" required maxLength={70} /></label>}
-      <fieldset className="share-friend-picker" disabled={busy}>
+      {friends.length > 0 && <fieldset className="share-friend-picker" disabled={busy}>
         <legend>초대할 친구</legend>
         <div className="share-friend-options">
           {friends.map(friend => {
-            const checked = codes.includes(friend.code);
+            const checked = picked.includes(friend.code);
             return (
               <label key={friend.code} className="share-friend-option">
-                <input type="checkbox" checked={checked} disabled={!checked && codes.length >= limit}
+                <input type="checkbox" checked={checked}
+                  disabled={!checked && !codes.includes(friend.code) && codes.length >= limit}
                   onChange={() => setPicked(current => toggle(current, friend.code))} />
                 <span>{friend.name}</span>
               </label>
             );
           })}
         </div>
-      </fieldset>
-      <button disabled={busy || !codes.length}>
+      </fieldset>}
+      <label>친구 코드로 초대
+        <input type="text" value={enteredCodes} onChange={event => setEnteredCodes(event.currentTarget.value)}
+          placeholder="여러 코드는 쉼표로 구분" autoCapitalize="characters" autoComplete="off" spellCheck={false}
+          maxLength={maxShareMembers * 65} disabled={busy} />
+      </label>
+      {overLimit && <small role="status" className="muted">이 그룹에는 {limit}명까지 더 초대할 수 있어요.</small>}
+      <button disabled={busy || !codes.length || overLimit}>
         {newGroup ? "그룹 초대 보내기" : "친구 초대"}{codes.length > 0 && ` (${codes.length})`}
       </button>
     </form>
@@ -506,7 +517,7 @@ export function SharePage({ month, day, selectDay }: { month: string; day: strin
               <button disabled={busy} onClick={() => void inGroup("vote", { accept: false })}>거절</button>
             </div>}
             {group.member && <>
-              {group.host && !group.waiting && group.members.length < maxShareMembers && friendsToInvite.length > 0 && (
+              {group.host && !group.waiting && group.members.length < maxShareMembers && (
                 <InviteFriends key={group.id} friends={friendsToInvite} busy={busy}
                   limit={maxShareMembers - group.members.length}
                   submit={codes => inGroup("invite", { codes }) ?? Promise.resolve(false)} />

@@ -68,7 +68,7 @@ assert.equal((await request("a", "", { op: "friend-request", code: codes.b }, "h
 await link("a", "b");
 await link("a", "c");
 assert.equal((await state("a")).friends.length, 2);
-assert.equal((await request("a", "", { op: "create", title: "친구 미확정", codes: [codes.b, codes.c] })).status, 403);
+assert.equal((await request("a", "", { op: "create", title: "친구 미확정", codes: [codes.b, codes.d] })).status, 403);
 const { id } = await act("a", { op: "create", title: "공유 달력", code: codes.b });
 // A proposal saved before batch invitations still appears and can be accepted.
 sql.prepare(`UPDATE share_calendars
@@ -80,12 +80,11 @@ assert.equal((await request("b", events(id))).status, 404);
 await apply("b", id, "vote", { accept: true });
 const group = (await state("a")).groups[0];
 assert.equal(group.members.length, 2);
-assert.equal((await request("a", "", { id, op: "invite", revision: group.revision, code: codes.c })).status, 403);
-await link("b", "c");
+await act("c", { op: "friend-request", code: codes.d });
+assert.equal((await request("a", "", { id, op: "invite", revision: group.revision, code: codes.d })).status, 403);
 await act("b", { op: "profile", name: "새 닉네임" });
-for (const friend of ["a", "c"]) {
-  assert.deepEqual((await state(friend)).friends.find(p => p.code === codes.b), { code: codes.b, name: "새 닉네임" });
-}
+assert.deepEqual((await state("a")).friends.find(p => p.code === codes.b), { code: codes.b, name: "새 닉네임" });
+assert(!(await state("b")).friends.some(p => p.code === codes.c));
 sql.prepare("UPDATE share_profiles SET code=? WHERE owner='b'").run("f".repeat(32));
 const rotated = (await state("b")).me;
 assert.match(rotated.code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
@@ -133,10 +132,19 @@ await apply("c", declined, "vote", { accept: false });
 assert.equal((await state("b")).groups.find(group => group.id === declined).members.length, 2);
 assert.equal((await request("c", events(declined))).status, 404);
 
-for (const added of ["e", "f"]) for (const member of ["a", "b", "c"]) await link(member, added);
-const beforeBatch = (await state("a")).groups.find(group => group.id === id);
-assert.equal((await request("a", "", { id, op: "invite", revision: beforeBatch.revision, codes: [codes.e, codes.f] })).status, 403);
+await link("a", "e");
 await link("e", "f");
+await act("f", { op: "friend-request", code: codes.d });
+await act("d", { op: "friend-reply", code: codes.f, accept: true });
+assert(!(await state("a")).friends.some(person => person.code === codes.f));
+const beforeBatch = (await state("a")).groups.find(group => group.id === id);
+assert.equal((await request("b", "", { id, op: "invite", revision: beforeBatch.revision, code: codes.e })).status, 403);
+assert.equal((await request("a", "", { id, op: "invite", revision: beforeBatch.revision, codes: [codes.e, codes.f, codes.d] })).status, 403);
+assert.equal((await state("a")).groups.find(group => group.id === id).waiting, undefined);
+const { id: indirectGroup } = await act("a", { op: "create", title: "친구의 친구", code: codes.f });
+assert.equal((await request("f", events(indirectGroup))).status, 404);
+await apply("f", indirectGroup, "vote", { accept: true });
+assert.equal((await state("f")).groups.find(group => group.id === indirectGroup).members.length, 2);
 await apply("a", id, "invite", { codes: [codes.e, codes.f] });
 for (const participant of ["b", "c", "e"]) await apply(participant, id, "vote", { accept: true });
 assert.equal((await request("e", events(id))).status, 404);
@@ -185,5 +193,5 @@ assert.equal((await request("c", events(id))).status, 404);
 assert.equal((await request("c", diary(id))).status, 404);
 assert.equal(sql.prepare("SELECT count(*) AS count FROM group_diary_entries").get().count, 0);
 assert.equal(sql.prepare("SELECT count(*) AS count FROM diary_records").get().count, 3);
-console.log("PASS batch creation/invites, legacy proposals, eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");
+console.log("PASS direct and friends-of-friends group invitations, batch creation, legacy proposals, eight-character codes, nickname updates, attempt limits, friend consent, group admission, three-way membership, outsider isolation, scopes, private override, provider data, and live original updates");
 console.log("PASS group diary isolation, concurrent authors, version conflicts, and membership changes");
