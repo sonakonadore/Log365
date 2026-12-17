@@ -9,6 +9,7 @@ import { MonthGrid } from "./month-grid";
 import { DayTasks, TodoDay } from "./todo-day";
 import { DailyLogSection } from "./daily-log-section";
 import { SharePage } from "./share-page";
+import { FriendRequestNotice, useFriendRequests } from "./friend-request-notice";
 import { WeekPage, weekHeading } from "./week-page";
 import {
   asDate,
@@ -310,6 +311,14 @@ export default function Home() {
     }
   }, [day, view]);
   const ready = !!query && loaded === query;
+  const showFriendRequests = view !== "friends";
+  const friendRequests = useFriendRequests(!auth && !!loaded, showFriendRequests);
+  const notices = showFriendRequests ? friendRequests.notices : [];
+  const requestCount = showFriendRequests && !notices.length ? friendRequests.requests.length : 0;
+  function openFriendRequests() {
+    friendRequests.dismiss();
+    setView("friends");
+  }
   function memoSaved(item: Pick<Item, "id" | "version">, data: Extract<Entry, { kind: "note" }> | null, version: number) {
     setItems(current => {
       const existing = current.find(record => record.id === item.id);
@@ -538,9 +547,12 @@ export default function Home() {
               className={view === tab.view ? "active" : ""}
               aria-current={view === tab.view ? "page" : undefined}
               aria-keyshortcuts={tab.key}
-              onClick={() => setView(tab.view)}
+              aria-label={tab.view === "friends" && requestCount ? `friends, 받은 친구 요청 ${requestCount}건` : undefined}
+              onClick={() => tab.view === "friends" ? openFriendRequests() : setView(tab.view)}
             >
               {tab.label}
+              {tab.view === "friends" && requestCount > 0 &&
+                <span className="friend-request-count" aria-hidden="true">{requestCount}</span>}
             </button>
           ))}
         </nav>
@@ -570,6 +582,7 @@ export default function Home() {
             <Settings aria-hidden="true" size={19} strokeWidth={1.65} />
           </button>
         </div>
+        <FriendRequestNotice notices={notices} onOpen={openFriendRequests} onDismiss={friendRequests.dismiss} />
       </header>
       <main>
         <div className={view === "friends" ? "mast share-mast" : weekly ? "mast week-mast" : "mast"}>
@@ -887,7 +900,8 @@ export default function Home() {
             onMemoSaved={memoSaved}
           />
         )}
-        {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go} />}
+        {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go}
+          incoming={friendRequests.requests} onFriendReply={friendRequests.resolve} />}
         <div className="foot">
           {auth ? (
             <a className="plain" href={signInHref} target="_top">로그인이 필요합니다</a>

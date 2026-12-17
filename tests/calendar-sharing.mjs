@@ -39,6 +39,10 @@ const value = async promise => {
   return data;
 };
 const state = owner => value(request(owner, "?op=state"));
+const inbox = owner => value(request(owner, "?op=incoming"));
+assert.equal((await request(null, "?op=incoming")).status, 401);
+assert.deepEqual(await inbox("new-preview-user"), []);
+assert.equal(sql.prepare("SELECT count(*) AS count FROM share_profiles").get().count, 0);
 const act = (owner, body) => value(request(owner, "", body));
 const codes = {};
 for (const owner of ["a", "b", "c", "d", "e", "f"]) {
@@ -56,7 +60,9 @@ const apply = async (owner, id, op, options) => {
 };
 const link = async (from, to) => {
   await act(from, { op: "friend-request", code: codes[to].toLowerCase() });
-  assert.equal((await state(to)).incoming[0].code, codes[from]);
+  const incoming = (await state(to)).incoming[0];
+  assert.equal(incoming.code, codes[from]);
+  assert.deepEqual(await inbox(to), [incoming]);
   await act(from, { op: "friend-request", code: codes[to] });
   assert.equal((await request(to, "", { op: "friend-request", code: codes[from] })).status, 409);
   assert.equal((await request(from, "", { op: "friend-reply", code: codes[to], accept: true })).status, 409);
@@ -65,8 +71,15 @@ const link = async (from, to) => {
 const events = id => "?op=events&month=2026-12&id=" + id;
 assert.equal((await request(null, "?op=state")).status, 401);
 assert.equal((await request("a", "", { op: "friend-request", code: codes.b }, "https://other.test")).status, 403);
+await act("e", { op: "friend-request", code: codes.f });
+assert.deepEqual(await inbox("f"), [{ code: codes.e, name: "E" }]);
+assert.deepEqual(await inbox("e"), []);
+assert.deepEqual(await inbox("d"), []);
+await act("f", { op: "friend-reply", code: codes.e, accept: false });
+assert.deepEqual(await inbox("f"), []);
 await link("a", "b");
 await link("a", "c");
+assert.deepEqual(await inbox("b"), []);
 assert.equal((await state("a")).friends.length, 2);
 assert.equal((await request("a", "", { op: "create", title: "친구 미확정", codes: [codes.b, codes.d] })).status, 403);
 const { id } = await act("a", { op: "create", title: "공유 달력", code: codes.b });

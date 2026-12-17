@@ -136,6 +136,15 @@ export async function shareRequest(
     const payload = post ? await request.json().catch(() => null) : {};
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw invalid();
     const data = payload as Action;
+    const op = post ? data.op : url.searchParams.get("op");
+    if (!post && op === "incoming") {
+      const { results } = await db.prepare(`SELECT p.code, p.name FROM share_friends f
+        JOIN share_profiles p ON p.owner = f.requester
+        WHERE f.accepted = 0 AND (
+          (f.first = ? AND f.requester = f.second) OR (f.second = ? AND f.requester = f.first)
+        ) ORDER BY p.name, p.code`).bind(owner, owner).all<Person>();
+      return reply(results);
+    }
     const profileBy = (column: "owner" | "code", key: string) =>
       db.prepare("SELECT owner, code, name FROM share_profiles WHERE " + column + " = ?")
         .bind(key).first<Profile>();
@@ -163,7 +172,6 @@ export async function shareRequest(
     if (!profile || !shortCode.test(profile.code))
       throw new ShareError(503, "친구 코드를 만들지 못했어요.");
 
-    const op = post ? data.op : url.searchParams.get("op");
     if (!post && op === "state") {
       const connections = await db.prepare(`SELECT CASE WHEN first = ? THEN second ELSE first END AS owner,
         requester, accepted FROM share_friends WHERE first = ? OR second = ?`)

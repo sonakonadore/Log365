@@ -359,7 +359,13 @@ function GroupDiary({ groupId, day, update, selectDay }: {
   );
 }
 
-export function SharePage({ month, day, selectDay }: { month: string; day: string; selectDay: (day: string) => void }) {
+export function SharePage({ month, day, selectDay, incoming, onFriendReply }: {
+  month: string;
+  day: string;
+  selectDay: (day: string) => void;
+  incoming: Person[];
+  onFriendReply: (code: string) => void;
+}) {
   const [state, setState] = useState<ShareState>();
   const [selected, setSelected] = useState("");
   const [section, setSection] = useState<"calendar" | "diary">("calendar");
@@ -435,15 +441,19 @@ export function SharePage({ month, day, selectDay }: { month: string; day: strin
           <details className="share-panel glass-panel share-friends" open>
             <summary lang="en">Friends</summary>
             <div className="share-friends-content">
+              {incoming.length > 0 && <ul className="share-list" aria-label="받은 친구 요청">
+                {incoming.map(friend => <li key={friend.code}>
+                  <span>{friend.name} · 받은 신청</span>
+                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: true },
+                    () => onFriendReply(friend.code))}>수락</button>
+                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: false },
+                    () => onFriendReply(friend.code))}>거절</button>
+                </li>)}
+              </ul>}
               {state.friends.length > 0 ? <ul className="share-list friends-list">
                 {state.friends.map(friend => <li key={friend.code}>{friend.name}</li>)}
               </ul> : <p className="muted">등록된 친구가 없어요.</p>}
-              {(state.incoming.length > 0 || state.outgoing.length > 0) && <ul className="share-list" aria-label="친구 신청">
-                {state.incoming.map(friend => <li key={friend.code}>
-                  <span>{friend.name} · 받은 신청</span>
-                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: true })}>수락</button>
-                  <button disabled={busy} onClick={() => void act({ op: "friend-reply", code: friend.code, accept: false })}>거절</button>
-                </li>)}
+              {state.outgoing.length > 0 && <ul className="share-list" aria-label="보낸 친구 요청">
                 {state.outgoing.map(friend => <li key={friend.code}>{friend.name} · 수락 대기</li>)}
               </ul>}
               <details className="share-friends share-subtoggle">
