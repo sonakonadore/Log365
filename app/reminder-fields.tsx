@@ -139,7 +139,8 @@ export function DeviceNotifications() {
   }
   return (
     <div className="device-notifications">
-      <div className="fieldname">이 기기의 일정 알림</div>
+      <div className="fieldname">이 기기의 알림</div>
+      <small>일정 알림과 그룹 다이어리 새 글 알림을 받아요.</small>
       {state === "unavailable" ? (
         <small>아이폰에서는 홈 화면에 추가한 Log365에서 켤 수 있어요.</small>
       ) : state === "denied" ? (

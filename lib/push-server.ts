@@ -3,8 +3,8 @@ import {
   type PushSubscription,
   type VapidKeys,
 } from "@block65/webcrypto-web-push";
-import { minute, reminderDue } from "./reminder-time";
-import type { DiaryEvent } from "./diary";
+import { minute, reminderDue } from "./reminder-time.ts";
+import type { DiaryEvent } from "./diary.ts";
 
 const subject = "https://github.com/sonakonadore/Log365";
 const encode = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("base64url");
@@ -67,6 +67,92 @@ export async function deviceId(endpoint: string) {
   return encode(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint)),
   );
+}
+
+type PushPayload = Parameters<typeof buildPushPayload>[0];
+
+async function sendPush(payload: PushPayload, subscription: PushSubscription, keys: VapidKeys) {
+  const request = await buildPushPayload(payload, subscription, keys);
+  return fetch(subscription.endpoint, {
+    ...request,
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
+type DiaryPushJob = {
+  entry_version: string;
+  device: string;
+  recipient: string;
+  group_id: string;
+  day: string;
+  subscription: string;
+  title: string;
+  name: string;
+};
+const diaryPushLifetime = 60 * minute;
+
+export async function dispatchGroupDiaryPush(db: D1Database, entryVersion?: string, now = Date.now()) {
+  const newerThan = now - diaryPushLifetime;
+  const { results: jobs } = await db.prepare(`SELECT j.entry_version, j.device, j.recipient,
+      j.group_id, j.day, d.subscription, json_extract(g.state, '$.title') AS title, p.name
+    FROM group_diary_push_jobs j
+    JOIN push_devices d ON d.id = j.device AND d.owner = j.recipient
+    JOIN share_calendars g ON g.id = j.group_id
+    JOIN share_profiles p ON p.owner = j.author
+    WHERE j.created > ? AND j.lease <= ?
+    AND EXISTS (SELECT 1 FROM json_each(g.state, '$.members') WHERE value = j.recipient)
+    ${entryVersion ? "AND j.entry_version = ?" : ""}
+    ORDER BY j.created LIMIT 12`).bind(newerThan, now, ...(entryVersion ? [entryVersion] : [])).all<DiaryPushJob>();
+  if (!entryVersion) {
+    await db.prepare("DELETE FROM group_diary_push_jobs WHERE created <= ?").bind(newerThan).run();
+  }
+  if (!jobs.length) return;
+
+  const keys = await vapidKeys(db);
+  await Promise.all(jobs.map(async job => {
+    const lease = now + 2 * minute;
+    const claim = await db.prepare(`UPDATE group_diary_push_jobs SET lease = ?
+      WHERE entry_version = ? AND device = ? AND lease <= ?
+      AND EXISTS (SELECT 1 FROM push_devices
+        WHERE id = ? AND owner = ? AND subscription = ?)
+      AND EXISTS (SELECT 1 FROM share_calendars g, json_each(g.state, '$.members') m
+        WHERE g.id = group_diary_push_jobs.group_id AND m.value = group_diary_push_jobs.recipient)`)
+      .bind(lease, job.entry_version, job.device, now, job.device, job.recipient, job.subscription).run();
+    if (!claim.meta.changes) return;
+
+    const removeJob = () => db.prepare(
+      "DELETE FROM group_diary_push_jobs WHERE entry_version = ? AND device = ? AND lease = ?",
+    ).bind(job.entry_version, job.device, lease).run();
+    try {
+      const subscription = JSON.parse(job.subscription) as PushSubscription;
+      if (!validDevice(subscription)) {
+        await removeJob();
+        return;
+      }
+      const response = await sendPush({
+        data: {
+          title: "Log365 · 그룹 다이어리",
+          body: `${job.name || "그룹원"}님이 ‘${job.title}’에 다이어리를 적었어요. 확인해보세요!`,
+          day: job.day,
+          group: job.group_id,
+          tag: "group-diary-" + job.entry_version,
+        },
+        options: { ttl: 3600, urgency: "normal" },
+      }, subscription, keys);
+      if (response.status === 404 || response.status === 410) {
+        await db.prepare("DELETE FROM push_devices WHERE id = ? AND owner = ? AND subscription = ?")
+          .bind(job.device, job.recipient, job.subscription).run();
+        await removeJob();
+      } else if (response.ok) {
+        await removeJob();
+      } else {
+        console.warn("Group diary push service status", response.status);
+      }
+    } catch {
+      console.warn("Group diary push will retry");
+    }
+  }));
 }
 
 export async function dispatchReminders(
@@ -133,24 +219,15 @@ export async function dispatchReminders(
       keys ??= await vapidKeys(db);
       const body = match.day + " · " + (event.time || "종일");
       try {
-        const request = await buildPushPayload(
-          {
-            data: {
-              title: event.title,
-              body,
-              day: match.day,
-              tag: row.id + "-" + match.day,
-            },
-            options: { ttl: 300, urgency: "high" },
+        const res = await sendPush({
+          data: {
+            title: event.title,
+            body,
+            day: match.day,
+            tag: row.id + "-" + match.day,
           },
-          sub,
-          keys,
-        );
-        const res = await fetch(sub.endpoint, {
-          ...request,
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        });
+          options: { ttl: 300, urgency: "high" },
+        }, sub, keys);
         if (res.ok)
           await db
             .prepare(
@@ -173,6 +250,7 @@ export async function dispatchReminders(
     .prepare("DELETE FROM push_deliveries WHERE due<?")
     .bind(now - 2 * 86400000)
     .run();
+  await dispatchGroupDiaryPush(db, undefined, now).catch(() => console.warn("Group diary push dispatch failed"));
   return Number.isFinite(nextDue)
     ? Math.max(1, Math.ceil((nextDue - Date.now()) / 1000))
     : null;

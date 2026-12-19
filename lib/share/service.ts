@@ -122,6 +122,7 @@ export async function shareRequest(
   env: CalendarEnv,
   user: { userId: string } | null,
   loadGoogle: LoadGoogle = (owner, month) => googleEvents(env, owner, month),
+  onDiaryCreated?: (version: string) => void,
 ) {
   try {
     if (!user) return reply({ error: "Log365에 먼저 로그인해 주세요." }, 401);
@@ -381,12 +382,24 @@ export async function shareRequest(
       const text = typeof data.text === "string" && data.text.length <= groupDiaryTextLimit ? data.text.trim() : "";
       if (!text) throw invalid();
       const version = crypto.randomUUID();
-      const result = entryVersion === null
-        ? await db.prepare(`INSERT OR IGNORE INTO group_diary_entries (group_id, day, author, content, version)
-            SELECT ?, ?, ?, ?, ? WHERE ${diaryMember}`).bind(...entry, text, version, ...access).run()
-        : await db.prepare(`UPDATE group_diary_entries SET content = ?, version = ? WHERE ${match}`)
-          .bind(text, version, ...entry, entryVersion, ...access).run();
+      const [result] = entryVersion === null
+        ? await db.batch([
+          db.prepare(`INSERT OR IGNORE INTO group_diary_entries (group_id, day, author, content, version)
+            SELECT ?, ?, ?, ?, ? WHERE ${diaryMember}`).bind(...entry, text, version, ...access),
+          db.prepare(`INSERT INTO group_diary_push_jobs
+            (entry_version, device, recipient, group_id, day, author, created)
+            SELECT ?, d.id, d.owner, g.id, ?, ?, ?
+            FROM share_calendars g, json_each(g.state, '$.members') m
+            JOIN push_devices d ON d.owner = m.value
+            WHERE g.id = ? AND m.value <> ?
+            AND EXISTS (SELECT 1 FROM group_diary_entries
+              WHERE group_id = ? AND day = ? AND author = ? AND version = ?)`)
+            .bind(version, day, owner, Date.now(), row.id, owner, ...entry, version),
+        ])
+        : [await db.prepare(`UPDATE group_diary_entries SET content = ?, version = ? WHERE ${match}`)
+          .bind(text, version, ...entry, entryVersion, ...access).run()];
       if (!result.meta.changes) throw conflict();
+      if (entryVersion === null) onDiaryCreated?.(version);
       return reply({ day, author: profile.name, mine: true, text, version } satisfies GroupDiaryEntry);
     }
     if (row.revision !== data.revision) throw conflict();

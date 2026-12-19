@@ -228,11 +228,12 @@ function focusDiaryDay(day: string) {
   return Boolean(heading);
 }
 
-function GroupDiary({ groupId, day, update, selectDay }: {
+function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
   groupId: string;
   day: string;
   update: number;
   selectDay: (day: string) => void;
+  jumpOnOpen: boolean;
 }) {
   const month = day.slice(0, 7);
   const [diary, setDiary] = useState<{ month: string; entries: GroupDiaryEntry[] }>();
@@ -241,7 +242,7 @@ function GroupDiary({ groupId, day, update, selectDay }: {
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const activeRead = useRef<AbortController | null>(null);
-  const jump = useRef<string | null>(null);
+  const jump = useRef<string | null>(jumpOnOpen ? day : null);
   const entries = diary?.month === month ? diary.entries : undefined;
   useEffect(() => {
     if (busy) return;
@@ -359,16 +360,17 @@ function GroupDiary({ groupId, day, update, selectDay }: {
   );
 }
 
-export function SharePage({ month, day, selectDay, incoming, onFriendReply }: {
+export function SharePage({ month, day, selectDay, incoming, onFriendReply, diaryGroup }: {
   month: string;
   day: string;
   selectDay: (day: string) => void;
   incoming: Person[];
   onFriendReply: (code: string) => void;
+  diaryGroup: string;
 }) {
   const [state, setState] = useState<ShareState>();
-  const [selected, setSelected] = useState("");
-  const [section, setSection] = useState<"calendar" | "diary">("calendar");
+  const [selected, setSelected] = useState(diaryGroup);
+  const [section, setSection] = useState<"calendar" | "diary">(diaryGroup ? "diary" : "calendar");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copy, setCopy] = useState(false);
@@ -528,7 +530,7 @@ export function SharePage({ month, day, selectDay, incoming, onFriendReply }: {
             </div>}
             {group.member && <>
               {group.host && !group.waiting && group.members.length < maxShareMembers && (
-                <InviteFriends key={group.id} friends={friendsToInvite} busy={busy}
+                <InviteFriends key={`invite-${group.id}`} friends={friendsToInvite} busy={busy}
                   limit={maxShareMembers - group.members.length}
                   submit={codes => inGroup("invite", { codes }) ?? Promise.resolve(false)} />
               )}
@@ -537,11 +539,12 @@ export function SharePage({ month, day, selectDay, incoming, onFriendReply }: {
                   save={rule => inGroup("rule", { rule }) ?? Promise.resolve(false)}
                   changePrivacy={entry => void act({ op: "private", key: entry.key, private: !entry.private })} />
                 <SharedMonth month={month} entries={events?.key === key ? events.shared : []} />
-              </> : <GroupDiary key={group.id} groupId={group.id} day={day} update={update} selectDay={selectDay} />}
+              </> : <GroupDiary key={group.id} groupId={group.id} day={day} update={update}
+                selectDay={selectDay} jumpOnOpen={group.id === diaryGroup} />}
               <button type="button" disabled={busy} onClick={() => {
-                const prompt = group.host ? "그룹을 닫으면 그룹 다이어리의 글도 삭제돼요. 닫을까요?" : "그룹에서 나갈까요? 내가 올린 글은 그룹에 남아요.";
+                const prompt = group.host ? `‘${group.title}’ 그룹을 삭제할까요? 그룹 다이어리의 글도 함께 삭제돼요.` : "그룹에서 나갈까요? 내가 올린 글은 그룹에 남아요.";
                 if (window.confirm(prompt)) void inGroup("leave");
-              }}>{group.host ? "공유 종료" : "나가기"}</button>
+              }}>{group.host ? "그룹 삭제" : "나가기"}</button>
             </>}
           </> : <p className="muted">그룹을 만들면 친구와 일정과 다이어리를 공유할 수 있어요.</p>}
         </section>

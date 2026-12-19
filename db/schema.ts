@@ -1,5 +1,6 @@
 import {
   integer,
+  foreignKey,
   index,
   primaryKey,
   sqliteTable,
@@ -88,6 +89,24 @@ export const groupDiaryEntries = sqliteTable("group_diary_entries", {
   content: text("content").notNull(),
   version: text("version").notNull(),
 }, (t) => [primaryKey({ columns: [t.groupId, t.day, t.author] })]);
+
+export const groupDiaryPushJobs = sqliteTable("group_diary_push_jobs", {
+  entryVersion: text("entry_version").notNull(),
+  device: text("device").notNull(),
+  recipient: text("recipient").notNull(),
+  groupId: text("group_id").notNull(),
+  day: text("day").notNull(),
+  author: text("author").notNull(),
+  created: integer("created").notNull(),
+  lease: integer("lease").notNull().default(0),
+}, (t) => [
+  primaryKey({ columns: [t.entryVersion, t.device] }),
+  foreignKey({
+    columns: [t.groupId, t.day, t.author],
+    foreignColumns: [groupDiaryEntries.groupId, groupDiaryEntries.day, groupDiaryEntries.author],
+  }).onDelete("cascade"),
+  index("group_diary_push_jobs_created").on(t.created),
+]);
 
 export const googleCalendarWelcome = sqliteTable("google_calendar_welcome", {
   owner: text("owner").primaryKey().notNull(),

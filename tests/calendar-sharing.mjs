@@ -2,20 +2,25 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { shareRequest } from "../lib/share/service.ts";
+import { dispatchGroupDiaryPush } from "../lib/push-server.ts";
+import { runInNewContext } from "node:vm";
 
 const sql = new DatabaseSync(":memory:");
 for (const file of ["0000_free_cobalt_man", "0001_event_reminders", "0002_google_calendar_connection",
-  "0003_calendar_sharing", "0004_short_friend_codes", "0005_group_diary_and_google_welcome"])
+  "0003_calendar_sharing", "0004_short_friend_codes", "0005_group_diary_and_google_welcome",
+  "0006_group_diary_push"])
   sql.exec(readFileSync(new URL("../drizzle/" + file + ".sql", import.meta.url), "utf8"));
 const DB = { batch: async (statements) => Promise.all(statements.map(statement => statement.run())), prepare(query) {
-  return { bind(...params) {
-    const statement = sql.prepare(query);
-    return {
-      first: async () => statement.get(...params) ?? null,
-      all: async () => ({ results: statement.all(...params) }),
-      run: async () => ({ meta: { changes: Number(statement.run(...params).changes) } }),
-    };
-  } };
+  const statement = sql.prepare(query);
+  const bind = (...params) => ({
+    first: async (column) => {
+      const row = statement.get(...params);
+      return (column ? row?.[column] : row) ?? null;
+    },
+    all: async () => ({ results: statement.all(...params) }),
+    run: async () => ({ meta: { changes: Number(statement.run(...params).changes) } }),
+  });
+  return { ...bind(), bind };
 } };
 const host = "http://localhost:49853";
 const save = sql.prepare("INSERT OR REPLACE INTO diary_records (owner, id, period, content, version) VALUES (?, ?, ?, ?, 1)");
@@ -28,10 +33,11 @@ const google = [{
   start: work.time, end: "15:00", allDay: false, etag: '"g1"', readOnly: false,
 }];
 const loadGoogle = async owner => owner === "a" ? google : [];
+const createdDiaries = [];
 const request = (owner, path, body, origin = host) =>
   shareRequest(new Request(host + "/api/share" + path, body ? {
     method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(body),
-  } : {}), { DB }, owner ? { userId: owner } : null, loadGoogle);
+  } : {}), { DB }, owner ? { userId: owner } : null, loadGoogle, version => createdDiaries.push(version));
 const value = async promise => {
   const res = await promise;
   const data = await res.json();
@@ -165,6 +171,73 @@ assert.equal((await request("f", events(id))).status, 404);
 await apply("f", id, "vote", { accept: true });
 assert.equal((await state("f")).groups.find(group => group.id === id).members.length, 5);
 assert.deepEqual(await titles("e"), ["바뀐 원본", "빨간 일정"]);
+
+const encryptionPair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+const keysForTest = {
+  p256dh: Buffer.from(await crypto.subtle.exportKey("raw", encryptionPair.publicKey)).toString("base64url"),
+  auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
+};
+const addDevice = sql.prepare("INSERT INTO push_devices (id, owner, subscription, created) VALUES (?, ?, ?, ?)");
+for (const [device, owner] of [["author", "a"], ["friend", "b"], ["expired", "b"], ["retry", "c"], ["outsider", "d"]]) {
+  const endpoint = "https://fcm.googleapis.com/fcm/send/" + device;
+  addDevice.run(device, owner, JSON.stringify({ endpoint, keys: keysForTest, expirationTime: null }), Date.now());
+}
+const noticePost = { op: "diary-save", id: batch, day: "2026-12-08", text: "푸시에 포함하지 않는 일기 본문", entryVersion: null };
+const noticeEntry = await act("a", noticePost);
+assert.equal(createdDiaries.at(-1), noticeEntry.version);
+const outbox = () => sql.prepare("SELECT entry_version, device FROM group_diary_push_jobs ORDER BY device").all();
+assert.deepEqual(outbox().map(row => row.device), ["expired", "friend", "retry"]);
+assert.equal((await request("a", "", noticePost)).status, 409);
+const editedNotice = await act("a", { ...noticePost, text: "수정", entryVersion: noticeEntry.version });
+assert.equal(createdDiaries.at(-1), noticeEntry.version);
+assert(outbox().every(row => row.entry_version === noticeEntry.version));
+
+const realFetch = globalThis.fetch;
+const deliveries = [];
+try {
+  globalThis.fetch = async (url, options) => {
+    const device = new URL(url).pathname.split("/").at(-1);
+    assert.equal(options.redirect, "error");
+    assert.equal(new Headers(options.headers).get("content-encoding"), "aes128gcm");
+    deliveries.push(device);
+    const firstTry = deliveries.filter(sent => sent === device).length === 1;
+    return new Response(null, { status: device === "expired" ? 410 : device === "retry" && firstTry ? 503 : 201 });
+  };
+  const sentAt = Date.now();
+  await Promise.all([dispatchGroupDiaryPush(DB, noticeEntry.version, sentAt), dispatchGroupDiaryPush(DB, undefined, sentAt)]);
+  assert.deepEqual(deliveries.sort(), ["expired", "friend", "retry"]);
+  assert.deepEqual(outbox().map(row => row.device), ["retry"]);
+  assert.equal(sql.prepare("SELECT id FROM push_devices WHERE id = 'expired'").get(), undefined);
+  await dispatchGroupDiaryPush(DB, undefined, sentAt + 60000);
+  assert.equal(deliveries.length, 3);
+  await dispatchGroupDiaryPush(DB, undefined, sentAt + 120001);
+  assert.equal(deliveries.filter(device => device === "retry").length, 2);
+  assert.deepEqual(outbox(), []);
+} finally {
+  globalThis.fetch = realFetch;
+}
+await act("a", { ...noticePost, op: "diary-delete", entryVersion: editedNotice.version });
+const toDelete = await act("a", { ...noticePost, day: "2026-12-09" });
+assert(outbox().length > 0);
+await act("a", { ...noticePost, day: toDelete.day, op: "diary-delete", entryVersion: toDelete.version });
+assert.deepEqual(outbox(), []);
+sql.prepare("DELETE FROM push_devices").run();
+
+const handlers = {};
+const opened = [];
+runInNewContext(readFileSync(new URL("../public/reminder-sw.js", import.meta.url), "utf8"), {
+  URL, URLSearchParams, self: {
+    addEventListener: (type, listener) => { handlers[type] = listener; },
+    clients: { matchAll: async () => [], openWindow: async path => opened.push(path) },
+  },
+});
+for (const data of [{ day: noticePost.day, group: batch }, { day: work.day }, { day: "invalid", group: "https://evil.test" }]) {
+  let operation;
+  handlers.notificationclick({ notification: { data, close() {} }, waitUntil: task => { operation = task; } });
+  await operation;
+}
+assert.deepEqual(opened, [`/?day=${noticePost.day}&view=friends&group=${batch}&diary=1`, "/?day=" + work.day, "/"]);
+console.log("PASS group diary push audience, encrypted requests, concurrent claims, retries, opt-in and safe notification links");
 
 const diary = (groupId, day = work.day) => "?" + new URLSearchParams({ op: "diary", id: groupId, day });
 const diaryMonth = (groupId, month = "2026-12") => "?" + new URLSearchParams({ op: "diary", id: groupId, month });

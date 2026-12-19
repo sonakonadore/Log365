@@ -202,6 +202,7 @@ export default function Home() {
   const [todoMode, setTodoMode] = useState<"day" | "week">("day");
   const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState("");
+  const [linkedDiaryGroup, setLinkedDiaryGroup] = useState("");
   const [day, setDay] = useState(""),
     [view, setView] = useState<(typeof tabs)[number]["view"]>("calendar");
   const [scope, setScope] = useState<"month" | "overview" | "year">("month"),
@@ -250,6 +251,9 @@ export default function Home() {
     const requested = params.get("view");
     const requestedView = tabs.find(tab => tab.view === (requested === "share" ? "friends" : requested));
     if (requestedView) setView(requestedView.view);
+    const group = params.get("group");
+    if (requestedView?.view === "friends" && params.get("diary") === "1" && group &&
+        /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(group)) setLinkedDiaryGroup(group);
     if (requested === "todo" && params.get("mode") === "week") setTodoMode("week");
     const requestedDay = params.get("day");
     const initial = validDay(requestedDay) ? requestedDay : keyDate(new Date());
@@ -486,9 +490,13 @@ export default function Home() {
   const date = asDate(day),
     today = keyDate(new Date());
   const headingDate = view === "calendar" ? asDate(month + "-01") : date;
-  const signInHref = "/signin-with-chatgpt?" + new URLSearchParams({
-    return_to: "/?" + new URLSearchParams(weekly ? { day, view, mode: "week" } : { day, view }),
-  });
+  const returnParams = new URLSearchParams({ day, view });
+  if (weekly) returnParams.set("mode", "week");
+  if (view === "friends" && linkedDiaryGroup) {
+    returnParams.set("group", linkedDiaryGroup);
+    returnParams.set("diary", "1");
+  }
+  const signInHref = "/signin-with-chatgpt?" + new URLSearchParams({ return_to: "/?" + returnParams });
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
     .filter(r => !filter.length || filter.includes(canonicalColor(r.data.color)))
@@ -901,7 +909,7 @@ export default function Home() {
           />
         )}
         {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go}
-          incoming={friendRequests.requests} onFriendReply={friendRequests.resolve} />}
+          incoming={friendRequests.requests} onFriendReply={friendRequests.resolve} diaryGroup={linkedDiaryGroup} />}
         <div className="foot">
           {auth ? (
             <a className="plain" href={signInHref} target="_top">로그인이 필요합니다</a>

@@ -1616,10 +1616,18 @@ aside .sectionhead h3[lang="en"] {
 .group-diary-entry h4 { font-size: 0.8125rem; margin: 0 0 0.18rem; }
 .group-diary-entry p { margin: 0; font-size: 0.9rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .group-diary-actions { justify-self: end; }
-.group-diary-find { justify-self: start; }
+.group-diary-find { justify-self: start; max-width: 100%; }
 .group-diary-find summary { color: var(--muted); font-size: 0.75rem; font-weight: 400; }
-.share-panel .group-diary-find form { display: flex; align-items: center; margin-top: 0.4rem; }
-.share-panel .group-diary-find input { width: auto; margin: 0; font-weight: 400; }
+.share-panel .group-diary-find form {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  margin-top: 0.4rem;
+}
+.share-panel .group-diary-find form > :is(input, button) {
+  block-size: 2.625rem;
+  margin-block: 0;
+}
+.share-panel .group-diary-find input { width: auto; max-width: 100%; font-weight: 400; }
 .group-diary textarea { margin: 0; line-height: 1.5; }
 .share-panel form, .share-rule {
   display: grid;
