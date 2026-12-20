@@ -189,7 +189,7 @@ function GoalList({
 function Wordmark() {
   return (
     <span className="wordmark">
-      Log<span>365</span>
+      log<span className="wordmark-numerals"><span>3</span><span>6</span><span>5</span></span>
     </span>
   );
 }
@@ -545,7 +545,6 @@ export default function Home() {
             setView("calendar");
           }}
         >
-          <img src="/diary.svg" alt="" />
           <Wordmark />
         </a>
         <nav aria-label="다이어리">
