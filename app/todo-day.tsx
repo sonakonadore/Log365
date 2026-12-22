@@ -1,5 +1,6 @@
 "use client";
 import { Popover } from "@base-ui/react/popover";
+import { Check, Triangle, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { marks, type Item, type Mark } from "../lib/diary";
 import { saveRecord } from "./editor";
@@ -11,6 +12,16 @@ const markLabels: Record<Mark, string> = {
   "△": "부분 완료",
   "×": "미완료",
 };
+const markIcons = { "✓": Check, "△": Triangle, "×": X };
+
+function TaskMarkSymbol({ value }: { value: Mark }) {
+  const Icon = value && markIcons[value];
+  return (
+    <span aria-hidden="true">
+      {Icon && <Icon size={12} strokeWidth={2.25} className={value === "△" ? "task-mark-triangle" : undefined} />}
+    </span>
+  );
+}
 
 function TaskMark({ title, value, locked, compact, onChange }: {
   title: string;
@@ -27,7 +38,7 @@ function TaskMark({ title, value, locked, compact, onChange }: {
         aria-label={`${title} 상태: ${markLabels[value]}`}
         disabled={locked}
       >
-        <span aria-hidden="true">{value}</span>
+        <TaskMarkSymbol value={value} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
@@ -47,7 +58,7 @@ function TaskMark({ title, value, locked, compact, onChange }: {
                 disabled={locked}
                 onClick={() => onChange(value === mark ? "" : mark)}
               >
-                <span aria-hidden="true">{mark}</span>
+                <TaskMarkSymbol value={mark} />
               </Popover.Close>
             ))}
           </Popover.Popup>

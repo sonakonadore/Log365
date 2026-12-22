@@ -1272,12 +1272,10 @@ aside .sectionhead h3[lang="en"] {
   font-size: 0.85rem;
 }
 .week-task-day .task-mark-trigger {
+  --task-mark-size: 0.875rem;
   position: relative;
   width: 1rem;
   height: 1rem;
-  border-radius: 4px;
-  font-size: 0.72rem;
-  line-height: 1;
 }
 .week-task-day .task-mark-trigger::after {
   content: "";
@@ -1386,8 +1384,30 @@ aside .sectionhead h3[lang="en"] {
   width: 34px;
   height: 34px;
 }
-.task-mark-trigger[data-marked],
-.task-mark-trigger[data-marked]:hover:enabled {
+button.task-mark,
+button.task-mark:hover:enabled,
+.task-mark-options button.task-mark[aria-pressed="true"] {
+  background: transparent;
+  border: 0;
+}
+.task-mark > span {
+  display: grid;
+  place-items: center;
+  inline-size: var(--task-mark-size, 1.125rem);
+  block-size: var(--task-mark-size, 1.125rem);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.task-mark-triangle {
+  transform: translateY(-0.5px);
+}
+.task-mark:hover:enabled > span {
+  background: var(--hover);
+}
+.task-mark[data-marked] > span,
+.task-mark[aria-pressed="true"] > span {
   background: var(--ink);
   color: var(--surface);
   border-color: var(--ink);

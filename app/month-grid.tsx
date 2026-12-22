@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   asDate,
-  daysApart,
   eventLabel,
   eventTime,
   movedEvent,
@@ -18,7 +17,7 @@ import {
   type Recurrence,
   type Reminder,
 } from "../lib/diary";
-import { eventAccent, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
+import { eventAccent, type DisplayEvent } from "../lib/google/events";
 import { saveRecord, useEnterToSubmit } from "./editor";
 import { EventColors } from "./event-colors";
 import { ReminderField } from "./reminder-fields";
@@ -57,7 +56,7 @@ type Props = {
   onSelect: (day: string) => void;
   onEdit: (item: DisplayEvent) => void;
   onGoogleCreate?: (day: string, endDay: string) => void;
-  onGoogleMove: (event: GoogleEvent, days: number) => Promise<void>;
+  onMove: (item: DisplayEvent, from: string, to: string) => Promise<void>;
   onChanged: () => Promise<void>;
 };
 
@@ -103,7 +102,7 @@ export function MonthGrid({
   color,
   onSelect,
   onGoogleCreate,
-  onGoogleMove,
+  onMove,
   onEdit,
   onChanged,
 }: Props) {
@@ -317,20 +316,11 @@ export function MonthGrid({
     setBusy(true);
     setError("");
     try {
-      if (item.google) await onGoogleMove(item.google, daysApart(from, to));
-      else {
-        const range = occurrenceInRange(item.data, from, from);
-        await saveRecord(item, movedEvent(item.data, from, to, range?.day));
-      }
-      onSelect(to);
+      await onMove(item, from, to);
     } catch (e) {
       setError(e instanceof Error ? e.message : "일정을 이동하지 못했습니다.");
     } finally {
-      try {
-        await onChanged();
-      } finally {
-        setBusy(false);
-      }
+      setBusy(false);
     }
   }
   return (

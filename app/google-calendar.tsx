@@ -112,12 +112,23 @@ export function useGoogleCalendar(month: string, enabled: boolean) {
     batch.generation === state.generation
       ? batch.items.map(displayEvent)
       : [];
+  function replaceEvent(event: GoogleEvent, generation: Connection["generation"]) {
+    setBatch((current) => current?.month === month && current.generation === generation
+      ? {
+          ...current,
+          items: current.items.map((item) =>
+            item.calendarId === event.calendarId && item.eventId === event.eventId ? event : item,
+          ),
+        }
+      : current);
+  }
   return {
     state: (enabled && state) || offline,
     readyToCreate: enabled && state !== null,
     items,
     error,
     refresh,
+    replaceEvent,
   };
 }
 export const GoogleContext = createContext<ReturnType<

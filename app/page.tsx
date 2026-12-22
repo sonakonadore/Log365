@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { flushSync } from "react-dom";
 import { PanelRightClose, PanelRightOpen, Settings } from "lucide-react";
 import { calendarApi, GoogleContext, GoogleEditor, GoogleWelcome, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
-import { eventAccent, googleFilterColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
-import { Editor } from "./editor";
+import { displayEvent, eventAccent, googleFilterColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
+import { Editor, saveRecord } from "./editor";
 import { CalendarViews } from "./calendar-views";
 import { MonthGrid } from "./month-grid";
 import { DayTasks, TodoDay } from "./todo-day";
@@ -18,6 +18,8 @@ import {
   calendarDays,
   eventLabel,
   englishDayHeading,
+  daysApart,
+  movedEvent,
   occurrenceInRange,
   shift,
   weekDays,
@@ -203,6 +205,7 @@ export default function Home() {
   const [todoMode, setTodoMode] = useState<"day" | "week">("day");
   const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
   const [dailyPanelOpen, setDailyPanelOpen] = useState(true);
+  const [eventMove, setEventMove] = useState<DisplayEvent | null>(null);
   const [calendarMonth, setCalendarMonth] = useState("");
   const [linkedDiaryGroup, setLinkedDiaryGroup] = useState("");
   const [day, setDay] = useState(""),
@@ -325,7 +328,7 @@ export default function Home() {
     friendRequests.dismiss();
     setView("friends");
   }
-  function memoSaved(item: Pick<Item, "id" | "version">, data: Extract<Entry, { kind: "note" }> | null, version: number) {
+  function recordSaved(item: Pick<Item, "id" | "version">, data: Entry | null, version: number) {
     setItems(current => {
       const existing = current.find(record => record.id === item.id);
       if (existing && existing.version > (data ? version : item.version)) return current;
@@ -335,21 +338,47 @@ export default function Home() {
     void refresh();
   }
   const google = useGoogleCalendar(month, ready && !auth);
-  async function moveGoogle(event: GoogleEvent, days: number) {
+  async function moveCalendarEvent(item: DisplayEvent, from: string, to: string) {
+    if (eventMove) return;
     const { calendarId, generation } = google.state;
-    if (event.calendarId !== calendarId || !generation)
+    const event = item.google;
+    if (event && (event.calendarId !== calendarId || !generation))
       throw new Error("연결된 캘린더가 바뀌었어요. 다시 시도해 주세요.");
+    const days = daysApart(from, to);
+    const draft = event && { ...event, day: shift(event.day, days), endDay: shift(event.endDay, days) };
+    const changed = draft ? displayEvent(draft) : {
+      ...item,
+      data: movedEvent(item.data, from, to, occurrenceInRange(item.data, from, from)?.day),
+    };
+    setEventMove(changed);
+    selectDay(to);
     try {
-      await calendarApi("", {
-        op: "update",
-        calendarId,
-        generation,
-        eventId: event.eventId,
-        etag: event.etag,
-        draft: { ...event, day: shift(event.day, days), endDay: shift(event.endDay, days) },
-      });
+      if (draft) {
+        const saved = await calendarApi<GoogleEvent>("", {
+          op: "update",
+          calendarId,
+          generation,
+          eventId: draft.eventId,
+          etag: draft.etag,
+          draft,
+        });
+        if (activeQuery.current === query) {
+          google.replaceEvent(saved, generation);
+          void google.refresh();
+        }
+      } else {
+        const { version } = await saveRecord(item, changed.data);
+        if (activeQuery.current === query) recordSaved(item, changed.data, version);
+      }
+    } catch (error) {
+      if (activeQuery.current === query) {
+        setDay((current) => current === to ? day : current);
+        if (draft) void google.refresh();
+        else void refresh();
+      }
+      throw error;
     } finally {
-      await google.refresh();
+      setEventMove(null);
     }
   }
   function openGoogle(start: string, end: string, event?: GoogleEvent, deleting = false) {
@@ -358,6 +387,7 @@ export default function Home() {
     setGoogleDraft({calendarId,generation,day:start,last:end,event,deleting});
   }
   function openEvent(item: DisplayEvent, deleting = false) {
+    if (eventMove?.id === item.id) return;
     if (item.google) openGoogle(item.google.day,item.google.endDay,item.google,deleting);
     else edit(item.id,item.data,deleting);
   }
@@ -505,6 +535,7 @@ export default function Home() {
   const signInHref = "/signin-with-chatgpt?" + new URLSearchParams({ return_to: "/?" + returnParams });
   const localEvents = rows.filter((r): r is Item & { data: EventEntry } => r.data.kind === "event");
   const events: DisplayEvent[] = [...localEvents, ...google.items]
+    .map(item => eventMove?.id === item.id ? eventMove : item)
     .filter(r => !filter.length || filter.includes(canonicalColor(r.data.color)))
     .sort(
       (a, b) =>
@@ -675,12 +706,12 @@ export default function Home() {
                   month={calendarMonth}
                   cells={cells}
                   events={events}
-                  ready={ready && google.readyToCreate}
+                  ready={ready && google.readyToCreate && !eventMove}
                   color={filter[0] ?? 0}
                   onSelect={selectDay}
                   onEdit={openEvent}
                   onGoogleCreate={google.state.calendarId ? openGoogle : undefined}
-                  onGoogleMove={moveGoogle}
+                  onMove={moveCalendarEvent}
                   onChanged={refresh}
                 />
               </CalendarViews>
@@ -922,7 +953,7 @@ export default function Home() {
             ready={ready}
             onEdit={(r) => edit(r.id, r.data)}
             onChanged={refresh}
-            onMemoSaved={memoSaved}
+            onMemoSaved={recordSaved}
           />
         )}
         {!auth && view === "friends" && <SharePage month={month} day={day} selectDay={go}
