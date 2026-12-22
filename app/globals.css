@@ -915,8 +915,10 @@ kbd {
   white-space: nowrap;
 }
 .wordmark-numerals {
+  position: relative;
+  inset-block-start: -0.09em;
   margin-inline-start: 0.02em;
-  font-size: 0.84em;
+  font-size: 0.78em;
 }
 .wordmark-numerals > span { position: relative; }
 .wordmark-numerals > :nth-child(1) { inset-block-start: 0.05em; }

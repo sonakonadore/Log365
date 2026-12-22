@@ -8,10 +8,10 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Log365" },
   icons: {
     icon: [
-      { url: "/diary.svg", type: "image/svg+xml" },
-      { url: "/diary-home.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/log365-tab-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/log365-tab.svg", sizes: "any", type: "image/svg+xml" },
     ],
-    apple: [{ url: "/diary-home.png", sizes: "192x192" }],
+    apple: [{ url: "/icons/log365-app-180.png", sizes: "180x180" }],
   },
 };
 export default function RootLayout({
