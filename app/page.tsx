@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Settings } from "lucide-react";
+import { flushSync } from "react-dom";
+import { PanelRightClose, PanelRightOpen, Settings } from "lucide-react";
 import { calendarApi, GoogleContext, GoogleEditor, GoogleWelcome, useGoogleCalendar, type GoogleDraft } from "./google-calendar";
 import { eventAccent, googleFilterColor, connectionMessages, type ConnectionResult, type DisplayEvent, type GoogleEvent } from "../lib/google/events";
 import { Editor } from "./editor";
@@ -201,6 +202,7 @@ export default function Home() {
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
   const [todoMode, setTodoMode] = useState<"day" | "week">("day");
   const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
+  const [dailyPanelOpen, setDailyPanelOpen] = useState(true);
   const [calendarMonth, setCalendarMonth] = useState("");
   const [linkedDiaryGroup, setLinkedDiaryGroup] = useState("");
   const [day, setDay] = useState(""),
@@ -460,9 +462,13 @@ export default function Home() {
           add();
         } else if (e.key === " ") {
           e.preventDefault();
+          const panel = document.getElementById("calendar-daily-log");
+          if (panel && !panel.getClientRects().length) {
+            flushSync(() => setDailyPanelOpen(true));
+          }
           (
-            document.querySelector<HTMLButtonElement>(".agenda button") ??
-            document.querySelector<HTMLButtonElement>(".ruled button")
+            panel?.querySelector<HTMLButtonElement>(".agenda button") ??
+            panel?.querySelector<HTMLButtonElement>(".ruled button")
           )?.focus();
         }
       }
@@ -660,7 +666,7 @@ export default function Home() {
           </p>
         )}
         {view === "calendar" && (
-          <div className="spread">
+          <div className="spread" data-daily-log-open={dailyPanelOpen}>
             <section className="calendar-panel glass-panel" aria-label="월간 달력">
               <CalendarViews day={day}>
                 <MonthGrid
@@ -705,7 +711,19 @@ export default function Home() {
                 </div>
               </div>
             </section>
-            <aside className="daily-panel glass-panel">
+            <button
+              type="button"
+              className="daily-panel-toggle"
+              aria-label={dailyPanelOpen ? "Daily Log 접기" : "Daily Log 펼치기"}
+              title={dailyPanelOpen ? "Daily Log 접기" : "Daily Log 펼치기"}
+              aria-expanded={dailyPanelOpen}
+              aria-controls="calendar-daily-log"
+              onClick={() => setDailyPanelOpen((open) => !open)}
+            >
+              {dailyPanelOpen ? <PanelRightClose size={18} aria-hidden="true" />
+                : <PanelRightOpen size={18} aria-hidden="true" />}
+            </button>
+            <aside id="calendar-daily-log" className="daily-panel glass-panel" aria-label="Daily Log">
               <header className="daily-heading">
                 <p className="eyebrow">DAILY LOG</p>
                 <DailyDate date={date} />

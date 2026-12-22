@@ -201,15 +201,19 @@ main {
 }
 .spread {
   --panel-inset: clamp(12px, 1.2vw, 18px);
+  --spread-gap: 1rem;
   display: grid;
-  grid-template-columns: minmax(0, 2.85fr) minmax(240px, 1fr);
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spread-gap);
   margin-inline: calc(-1 * var(--panel-inset));
   padding-top: 1rem;
 }
 .calendar-panel {
   min-width: 0;
   padding: 0.75rem var(--panel-inset) 1rem;
+}
+.daily-panel-toggle {
+  display: none;
 }
 .daily-panel {
   min-width: 0;
@@ -1469,9 +1473,39 @@ aside .sectionhead h3[lang="en"] {
 .view-toolbar, .chip[data-extra] {
   display: none;
 }
-@media (min-width: 791px) {
-  .spread { grid-template-columns: minmax(0, 1fr) clamp(195px, 20%, 255px); }
-  .daily-panel { padding-inline: var(--panel-inset); }
+@media (width > 790px) {
+  .spread {
+    --daily-panel-width: clamp(195px, 20%, 255px);
+    grid-template-columns: minmax(0, 1fr) var(--daily-panel-width);
+  }
+  .calendar-panel { align-self: start; }
+  .daily-panel {
+    grid-area: 1 / 2;
+    padding-inline: var(--panel-inset);
+  }
+  .daily-panel-toggle {
+    display: grid;
+    place-items: center;
+    grid-area: 1 / 2;
+    place-self: start end;
+    z-index: 1;
+    inline-size: 32px;
+    block-size: 32px;
+    margin-block-start: 0.65rem;
+    margin-inline-end: var(--panel-inset);
+    padding: 0;
+  }
+  .spread[data-daily-log-open="false"] {
+    grid-template-columns: minmax(0, 1fr)
+      calc(100% - var(--daily-panel-width) - var(--spread-gap)) minmax(0, 1fr);
+  }
+  .spread[data-daily-log-open="false"] > .calendar-panel { grid-column: 2; }
+  .spread[data-daily-log-open="false"] > .daily-panel { display: none; }
+  .spread[data-daily-log-open="false"] > .daily-panel-toggle {
+    grid-column: 3;
+    justify-self: start;
+    margin-inline-end: 0;
+  }
 }
 @media (max-width: 500px) {
   .view-toolbar {
