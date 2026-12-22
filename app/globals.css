@@ -1391,6 +1391,7 @@ button.task-mark:hover:enabled,
   border: 0;
 }
 .task-mark > span {
+  position: relative;
   display: grid;
   place-items: center;
   inline-size: var(--task-mark-size, 1.125rem);
@@ -1401,7 +1402,10 @@ button.task-mark:hover:enabled,
   color: var(--ink);
 }
 .task-mark-triangle {
-  transform: translateY(-0.5px);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 .task-mark:hover:enabled > span {
   background: var(--hover);
