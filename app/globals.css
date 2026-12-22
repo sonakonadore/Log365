@@ -1503,8 +1503,6 @@ aside .sectionhead h3[lang="en"] {
   .spread[data-daily-log-open="false"] > .daily-panel { display: none; }
   .spread[data-daily-log-open="false"] > .daily-panel-toggle {
     grid-column: 3;
-    justify-self: start;
-    margin-inline-end: 0;
   }
 }
 @media (max-width: 500px) {
