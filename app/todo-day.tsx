@@ -356,7 +356,7 @@ export function DayTasks({
           <button disabled={locked || !title.trim()}>추가</button>
         </form>
       )}
-      {listOnly && !compact && ready && tasks.length === 0 && <p className="muted">할 일이 없어요.</p>}
+      {listOnly && !compact && ready && tasks.length === 0 && <p className="muted" lang="en">(none)</p>}
       {failure.day === day && failure.message && <p role="alert">{failure.message}</p>}
     </>
   );

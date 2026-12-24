@@ -203,7 +203,6 @@ export default function Home() {
   const [savedTheme, setSavedTheme] = useState<Theme | null>(null);
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
   const [todoMode, setTodoMode] = useState<"day" | "week">("day");
-  const [monthGoalsOpen, setMonthGoalsOpen] = useState(false);
   const [dailyPanelOpen, setDailyPanelOpen] = useState(true);
   const [eventMove, setEventMove] = useState<DisplayEvent | null>(null);
   const [calendarMonth, setCalendarMonth] = useState("");
@@ -555,7 +554,7 @@ export default function Home() {
   function openGoal(goal: Extract<Entry, { kind: "goal" }>) {
     edit("goal-" + goal.period + "-" + goal.slot, goal);
   }
-  const slots = goalSlots(view === "calendar" ? month : period);
+  const slots = goalSlots(period);
   function turn(amount: number) {
     if (view === "calendar") return turnCalendar(amount);
     if (view === "todo") {
@@ -809,28 +808,6 @@ export default function Home() {
               }>
                 {note?.kind === "note" && <p className="note">{note.text}</p>}
               </DailyLogSection>
-              <button
-                className="goaljump"
-                aria-expanded={monthGoalsOpen}
-                aria-controls="calendar-month-goals"
-                onClick={() => setMonthGoalsOpen((open) => !open)}
-              >
-                이 달의 목표
-              </button>
-              <section
-                id="calendar-month-goals"
-                hidden={!monthGoalsOpen}
-                aria-label={month + " 월간 목표"}
-              >
-                {ready ? (
-                  <>
-                    <GoalList goals={slots} ready={ready} onEdit={openGoal} />
-                    <GoalScore goals={slots} weights={settings.weights} />
-                  </>
-                ) : (
-                  <p className="muted">{status}</p>
-                )}
-              </section>
             </aside>
           </div>
         )}

@@ -1,8 +1,10 @@
 "use client";
 import { Popover } from "@base-ui/react/popover";
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -61,6 +63,54 @@ type Props = {
 };
 
 const visibleEventLimit = 3;
+
+type Period = {
+  item: DisplayEvent;
+  day: string;
+  endDay: string;
+  start: number;
+  end: number;
+};
+
+function layoutCalendarWeeks(cells: string[], events: DisplayEvent[]) {
+  return Array.from({ length: Math.ceil(cells.length / 7) }, (_, weekIndex) => {
+    const periodsByOccurrence = new Map<string, Period>();
+    const week = cells.slice(weekIndex * 7, weekIndex * 7 + 7);
+    const days = week.map((date, column) => {
+      const singleDay: DisplayEvent[] = [];
+      let count = 0;
+      for (const item of events) {
+        const range = occurrenceInRange(item.data, date, date);
+        if (!range) continue;
+        count++;
+        if (range.day === range.endDay) {
+          singleDay.push(item);
+          continue;
+        }
+        const key = item.id + ":" + range.day;
+        const existing = periodsByOccurrence.get(key);
+        if (existing) existing.end = column;
+        else periodsByOccurrence.set(key, { item, ...range, start: column, end: column });
+      }
+      return { date, singleDay, count };
+    });
+
+    const laneEnds: number[] = [];
+    const periods = [...periodsByOccurrence.values()]
+      .sort((a, b) => a.start - b.start || a.day.localeCompare(b.day) || b.end - a.end)
+      .map((period) => {
+        const free = laneEnds.findIndex(end => end < period.start);
+        const lane = free === -1 ? laneEnds.length : free;
+        laneEnds[lane] = period.end;
+        return { ...period, lane };
+      });
+    return { days, periods, laneCount: laneEnds.length };
+  });
+}
+
+function canMoveEvent(item: DisplayEvent) {
+  return !item.google || (!item.google.readOnly && !item.google.endTimeUnspecified);
+}
 
 function CalendarOverflow({ day, events }: { day: string; events: DisplayEvent[] }) {
   const label = asDate(day).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
@@ -125,6 +175,7 @@ export function MonthGrid({
   const selectionFrame = useRef<HTMLSpanElement>(null);
   const previous = useRef({ day: "", month: "" });
   const selectedIndex = cells.indexOf(day);
+  const weeks = useMemo(() => layoutCalendarWeeks(cells, events), [cells, events]);
   useEffect(() => {
     const element = grid.current;
     function keepDrag(e: TouchEvent) {
@@ -260,10 +311,15 @@ export function MonthGrid({
     setPreview(null);
   }
   function cellAt(e: PointerEvent) {
-    const cell = document
-      .elementFromPoint(e.clientX, e.clientY)
-      ?.closest<HTMLElement>("[data-cell-day]");
-    return cell && grid.current?.contains(cell) ? cell.dataset.cellDay : undefined;
+    for (const element of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const cell = element.closest<HTMLElement>("[data-cell-day]");
+      if (cell && grid.current?.contains(cell)) return cell.dataset.cellDay;
+    }
+  }
+  function ignoreDragClick(detail: number) {
+    if (!detail || !suppressClick.current) return false;
+    suppressClick.current = false;
+    return true;
   }
   function move(e: PointerEvent) {
     const g = gesture.current;
@@ -335,109 +391,130 @@ export function MonthGrid({
         onPointerCancel={clearGesture}
         onLostPointerCapture={clearGesture}
       >
-        {cells.map((s) => {
-          const entries = events.flatMap((r) => {
-            const range = occurrenceInRange(r.data, s, s);
-            return range ? [{ ...r, range }] : [];
-          });
-          const outside = s.slice(0, 7) !== month;
-          return (
-            <div key={s} className="calendar-cell" data-cell-day={s}
-              data-selected={s === day || undefined}
-              data-range={(preview && preview[0] <= s && s <= preview[1]) || undefined}>
-              <button
-                ref={s === day ? selectedCell : undefined}
-                data-day={s}
-                tabIndex={s === day ? 0 : -1}
-                aria-label={s + " 일정 " + entries.length + "개"}
-                aria-current={s === today ? "date" : undefined}
-                aria-pressed={s === day}
-                className={outside ? "outside" : ""}
-                onPointerDown={(e) => {
-                  touchInput.current = e.pointerType === "touch";
-                  down(e, s);
-                }}
-                onClick={(e) => {
-                  if (e.detail && suppressClick.current) {
-                    suppressClick.current = false;
-                    return;
-                  }
-                  const chip = (e.target as Element).closest<HTMLElement>(
-                    "[data-chip]",
+        {weeks.map(({ days, periods, laneCount }, weekIndex) => (
+          <Fragment key={days[0].date}>
+            {days.map(({ date: s, singleDay, count }) => {
+              const outside = s.slice(0, 7) !== month;
+              return (
+                <div key={s} className="calendar-cell" data-cell-day={s}
+                  data-selected={s === day || undefined}
+                  data-range={(preview && preview[0] <= s && s <= preview[1]) || undefined}
+                  style={laneCount ? {
+                    "--period-space": `calc(${laneCount} * (var(--period-height) + var(--period-gap)) + var(--period-bottom))`,
+                  } as CSSProperties : undefined}>
+                  <button
+                    ref={s === day ? selectedCell : undefined}
+                    data-day={s}
+                    tabIndex={s === day ? 0 : -1}
+                    aria-label={s + " 일정 " + count + "개"}
+                    aria-current={s === today ? "date" : undefined}
+                    aria-pressed={s === day}
+                    className={outside ? "outside" : ""}
+                    onPointerDown={(e) => {
+                      touchInput.current = e.pointerType === "touch";
+                      down(e, s);
+                    }}
+                    onClick={(e) => {
+                      if (ignoreDragClick(e.detail)) return;
+                      const chip = (e.target as Element).closest<HTMLElement>(
+                        "[data-chip]",
+                      );
+                      const item = singleDay.find((r) => r.id === chip?.dataset.chip);
+                      if (item) {
+                        lastTap.current.day = "";
+                        onEdit(item);
+                        return;
+                      }
+                      if (touchInput.current && e.detail) {
+                        const now = performance.now();
+                        if (
+                          lastTap.current.day === s &&
+                          now - lastTap.current.time <= 400
+                        ) {
+                          lastTap.current.day = "";
+                          quick(s, s);
+                          return;
+                        }
+                        lastTap.current = { day: s, time: now };
+                      }
+                      e.currentTarget.focus({ preventScroll: true });
+                      onSelect(s);
+                    }}
+                    onDoubleClick={(e) => {
+                      if (
+                        !touchInput.current &&
+                        !(e.target as Element).closest("[data-chip]")
+                      ) {
+                        e.preventDefault();
+                        quick(s, s);
+                      }
+                    }}
+                  >
+                    <span className="num">{Number(s.slice(-2))}</span>
+                    <span className="chips">
+                      {singleDay.map((r, index) => {
+                        const movable = canMoveEvent(r);
+                        return (
+                          <span
+                            className="chip"
+                            data-extra={index >= visibleEventLimit || undefined}
+                            key={r.id}
+                            data-chip={r.id}
+                            data-movable={movable || undefined}
+                            onContextMenu={movable ? (e) => e.preventDefault() : undefined}
+                            title={eventLabel(r.data)}
+                          >
+                            <i style={{ backgroundColor: eventAccent(r) }} />
+                            <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
+                          </span>
+                        );
+                      })}
+                    </span>
+                  </button>
+                  {singleDay.length > visibleEventLimit && (
+                    <CalendarOverflow day={s} events={singleDay.slice(visibleEventLimit)} />
+                  )}
+                </div>
+              );
+            })}
+            {periods.length > 0 && (
+              <div className="calendar-periods" style={{ gridRow: `${weekIndex + 1} / span 1` }}>
+                {periods.map(({ item, day, endDay, start, end, lane }) => {
+                  const movable = canMoveEvent(item);
+                  const label = `${eventLabel(item.data)} · ${day} ~ ${endDay}`;
+                  return (
+                    <button
+                      key={item.id + ":" + day}
+                      type="button"
+                      className="calendar-period"
+                      data-chip={item.id}
+                      data-movable={movable || undefined}
+                      data-continues-before={days[start].date > day || undefined}
+                      data-continues-after={days[end].date < endDay || undefined}
+                      aria-label={label}
+                      title={label}
+                      style={{
+                        gridColumn: `${start + 1} / ${end + 2}`,
+                        gridRow: lane + 1,
+                      }}
+                      onPointerDown={event => {
+                        const date = cellAt(event);
+                        if (date) down(event, date);
+                      }}
+                      onContextMenu={movable ? event => event.preventDefault() : undefined}
+                      onClick={event => {
+                        if (!ignoreDragClick(event.detail)) onEdit(item);
+                      }}
+                    >
+                      <i aria-hidden="true" style={{ backgroundColor: eventAccent(item) }} />
+                      <span>{eventLabel(item.data)}</span>
+                    </button>
                   );
-                  const item = entries.find((r) => r.id === chip?.dataset.chip);
-                  if (item) {
-                    lastTap.current.day = "";
-                    onEdit(item);
-                    return;
-                  }
-                  if (touchInput.current && e.detail) {
-                    const now = performance.now();
-                    if (
-                      lastTap.current.day === s &&
-                      now - lastTap.current.time <= 400
-                    ) {
-                      lastTap.current.day = "";
-                      quick(s, s);
-                      return;
-                    }
-                    lastTap.current = { day: s, time: now };
-                  }
-                  e.currentTarget.focus({ preventScroll: true });
-                  onSelect(s);
-                }}
-                onDoubleClick={(e) => {
-                  if (
-                    !touchInput.current &&
-                    !(e.target as Element).closest("[data-chip]")
-                  ) {
-                    e.preventDefault();
-                    quick(s, s);
-                  }
-                }}
-              >
-                <span className="num">{Number(s.slice(-2))}</span>
-                <span className="chips">
-                  {entries.map((r, index) => {
-                    const multi = !!r.data.endDay && r.data.endDay !== r.data.day;
-                    const label = eventLabel(r.data);
-                    const movable = !r.google || (!r.google.readOnly && !r.google.endTimeUnspecified);
-                    return (
-                      <span
-                        className={multi ? "chip span-event" : "chip"}
-                        data-extra={index >= visibleEventLimit || undefined}
-                        key={r.id}
-                        data-chip={r.id}
-                        data-movable={movable || undefined}
-                        onContextMenu={movable ? (e) => e.preventDefault() : undefined}
-                        title={
-                          multi
-                            ? label +
-                              " · " +
-                              r.range.day +
-                              " ~ " +
-                              r.range.endDay
-                            : label
-                        }
-                        style={
-                          multi
-                            ? { backgroundColor: eventAccent(r) + "45" }
-                            : undefined
-                        }
-                      >
-                        <i style={{ backgroundColor: eventAccent(r) }} />
-                        <span className="chip-text">{r.data.time && <time>{eventTime(r.data.time)} </time>}{r.data.title}</span>
-                      </span>
-                    );
-                  })}
-                </span>
-              </button>
-              {entries.length > visibleEventLimit && (
-                <CalendarOverflow day={s} events={entries.slice(visibleEventLimit)} />
-              )}
-            </div>
-          );
-        })}
+                })}
+              </div>
+            )}
+          </Fragment>
+        ))}
         {selectedIndex >= 0 && (
           <span
             ref={selectionFrame}
