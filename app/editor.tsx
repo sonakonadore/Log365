@@ -42,8 +42,8 @@ export function saveRecord(
   return postDiary<{ version: number }>({ id: item.id, version: item.version, data }, options);
 }
 
-export function moveUnfinishedTodos(day: string) {
-  return postDiary<{ moved: number }>({ action: "rolloverTodos", day });
+export function copyUnfinishedTodos(day: string) {
+  return postDiary<{ copied: number }>({ action: "rolloverTodos", day });
 }
 
 export function useEnterToSubmit() {

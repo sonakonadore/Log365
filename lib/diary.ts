@@ -84,7 +84,7 @@ export type Entry =
       reminder?: Reminder;
     }
   | { kind: "goal"; period: string; slot: number; title: string; mark: Mark }
-  | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true; order?: number }
+  | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true; order?: number; copiedFrom?: string }
   | { kind: "note"; day: string; text: string }
   | { kind: "settings"; weights: number[]; theme?: Theme };
 export type Item = { id: string; version: number; data: Entry };
@@ -128,6 +128,7 @@ export function periodFor(data: Entry) {
 function shortText(s: unknown, max: number) {
   return typeof s === "string" && s.trim().length > 0 && s.length <= max;
 }
+const todoId = /^todo-\d{13}-[a-f0-9-]{36}$/;
 export function validEntry(id: string, data: Entry): boolean {
   if (!data || typeof data !== "object") return false;
   switch (data.kind) {
@@ -156,9 +157,10 @@ export function validEntry(id: string, data: Entry): boolean {
       );
     case "todo":
       return (
-        /^todo-\d{13}-[a-f0-9-]{36}$/.test(id) &&
+        todoId.test(id) &&
         validDay(data.day) &&
         (data.order === undefined || (typeof data.order === "number" && Number.isFinite(data.order))) &&
+        (data.copiedFrom === undefined || (typeof data.copiedFrom === "string" && todoId.test(data.copiedFrom))) &&
         (data.weekly === undefined ||
           (data.weekly === true && asDate(data.day).getDay() === 1)) &&
         shortText(data.title, 160) &&

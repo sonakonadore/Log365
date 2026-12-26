@@ -82,7 +82,7 @@ export async function GET(request: Request) {
       ),
   );
 }
-async function rolloverTodos(owner: string, day: unknown) {
+async function copyUnfinishedTodos(owner: string, day: unknown) {
   if (!validDay(day)) return reply({ error: "날짜를 확인해 주세요." }, 400);
   const nextDay = shift(day, 1);
   if (!validDay(nextDay)) return reply({ error: "다음 날짜를 확인해 주세요." }, 400);
@@ -94,34 +94,38 @@ async function rolloverTodos(owner: string, day: unknown) {
     AND coalesce(json_extract(content, '$.weekly'), 0) = 0
   `;
   const taskOrder = sql`coalesce(json_extract(content, '$.order'), cast(substr(id, 6, 13) AS INTEGER))`;
-  // Check all marks and take the ordering snapshot in the same statement as the move.
-  const moved = await getDb().all<{ id: string }>(sql`
+  const now = Date.now();
+  // Check the marks and existing copies atomically with the insert.
+  const copies = await getDb().all<{ id: string }>(sql`
     WITH source AS MATERIALIZED (
-      SELECT id, json_extract(content, '$.mark') AS mark, ${taskOrder} AS task_order
+      SELECT id, content, json_extract(content, '$.mark') AS mark, ${taskOrder} AS task_order
       FROM ${records}
       WHERE ${dailyTodos(day)}
     ), destination AS MATERIALIZED (
-      SELECT coalesce(max(${taskOrder}), 0) AS last_order
+      SELECT json_extract(content, '$.copiedFrom') AS copied_from, ${taskOrder} AS task_order
       FROM ${records}
       WHERE ${dailyTodos(nextDay)}
-    ), moving AS MATERIALIZED (
-      SELECT id, row_number() OVER (ORDER BY task_order, id) AS position
+    ), copying AS (
+      SELECT id, content, row_number() OVER (ORDER BY task_order, id) AS position
       FROM source
       WHERE mark IN ('△', '×')
       AND NOT EXISTS (SELECT 1 FROM source WHERE coalesce(mark, '') NOT IN ('✓', '△', '×'))
+      AND NOT EXISTS (SELECT 1 FROM destination WHERE copied_from = source.id)
     )
-    UPDATE ${records}
-    SET content = json_set(content, '$.day', ${nextDay}, '$.mark', '', '$.order',
-          (SELECT last_order FROM destination) +
-          (SELECT position FROM moving WHERE moving.id = ${records.id})),
-        period = ${nextDay.slice(0, 7)},
-        version = max(${Date.now()}, version + 1)
-    WHERE owner = ${owner} AND id IN (SELECT id FROM moving)
+    INSERT INTO ${records} (owner, id, period, content, version)
+    SELECT ${owner},
+      printf('todo-%d-%s-%s-4%s-8%s-%s', ${now},
+        lower(hex(randomblob(4))), lower(hex(randomblob(2))),
+        substr(lower(hex(randomblob(2))), 2), substr(lower(hex(randomblob(2))), 2),
+        lower(hex(randomblob(6)))),
+      ${nextDay.slice(0, 7)},
+      json_set(content, '$.day', ${nextDay}, '$.mark', '', '$.copiedFrom', id,
+        '$.order', (SELECT coalesce(max(task_order), 0) FROM destination) + position),
+      ${now}
+    FROM copying
     RETURNING id
   `);
-  return moved.length
-    ? reply({ moved: moved.length })
-    : reply({ error: "모든 할 일에 표시했는지, 옮길 항목이 있는지 확인해 주세요." }, 409);
+  return reply({ copied: copies.length });
 }
 
 export async function POST(request: Request) {
@@ -144,7 +148,7 @@ export async function POST(request: Request) {
     version: number;
   } | null;
   if (!payload) return reply({}, 400);
-  if (payload.action === "rolloverTodos") return rolloverTodos(user.userId, payload.day);
+  if (payload.action === "rolloverTodos") return copyUnfinishedTodos(user.userId, payload.day);
   const { id, data, version } = payload;
   if (
     typeof id !== "string" ||

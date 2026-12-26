@@ -3,7 +3,7 @@ import { Popover } from "@base-ui/react/popover";
 import { Check, Triangle, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { marks, type Item, type Mark } from "../lib/diary";
-import { moveUnfinishedTodos, saveRecord } from "./editor";
+import { copyUnfinishedTodos, saveRecord } from "./editor";
 import { useMemoAutosave } from "./memo-autosave";
 
 const markLabels: Record<Mark, string> = {
@@ -143,7 +143,7 @@ export function DayTasks({
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
-  const [rollover, setRollover] = useState({ day: "", moved: 0 });
+  const [rollover, setRollover] = useState({ day: "", message: "" });
   const rank = (item: Item) => item.data.kind === "todo" ? item.data.order ?? Number(item.id.split("-")[1]) : 0;
   const tasks = tasksForDay(items, day, weekly).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
   const canRollover = ready && !hidden && !listOnly && !weekly &&
@@ -179,7 +179,7 @@ export function DayTasks({
     if (locked) return;
     setBusy(true);
     setFailure({ day, message: "" });
-    setRollover({ day, moved: 0 });
+    setRollover({ day, message: "" });
     try {
       await action();
       after?.();
@@ -361,16 +361,19 @@ export function DayTasks({
           <button disabled={locked || !title.trim()}>추가</button>
           {canRollover && (
             <button type="button" disabled={locked} onClick={() => void write(async () => {
-              const result = await moveUnfinishedTodos(day);
-              setRollover({ day, moved: result.moved });
+              const { copied } = await copyUnfinishedTodos(day);
+              setRollover({
+                day,
+                message: copied ? `할 일 ${copied}개를 다음 날에 복사했어요.` : "새로 복사할 할 일이 없어요.",
+              });
             })}>내일하기</button>
           )}
         </form>
       )}
       {!listOnly && (
         <div className="muted" role="status">
-          {rollover.day === day && rollover.moved > 0 && (
-            <small>할 일 {rollover.moved}개를 다음 날로 옮겼어요.</small>
+          {rollover.day === day && rollover.message && (
+            <small>{rollover.message}</small>
           )}
         </div>
       )}

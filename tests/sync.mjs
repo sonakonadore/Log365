@@ -156,6 +156,57 @@ for (const mark of ["✓", "△", "×", ""]) {
   assert.equal(task.data.mark, mark);
 }
 assert.equal((await write(todoId, null, task.version)).status, 200);
+
+const tomorrowUrl = new URL("/api/diary?month=2032-03", base);
+async function readTomorrow() {
+  const response = await fetch(tomorrowUrl, { headers: identity(owner) });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+async function copyTodos() {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { ...identity(owner), "content-type": "application/json" },
+    body: JSON.stringify({ action: "rolloverTodos", day: todo.day }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).copied;
+}
+const copyFixtures = [
+  { ...todo, mark: "△", title: "부분 완료", order: 1 },
+  { ...todo, mark: "×", title: "미완료", order: 2 },
+  { ...todo, mark: "", title: "마지막으로 표시할 일" },
+  { ...todo, day: "2032-03-01", mark: "✓", title: "다음 날 기존 할 일", order: 5 },
+];
+const copyIds = [];
+for (const fixture of copyFixtures) {
+  const key = `todo-${Date.now()}-${randomUUID()}`;
+  assert.equal((await write(key, fixture, 0)).status, 200);
+  copyIds.push(key);
+}
+const nextDayBefore = await readTomorrow();
+assert.equal(await copyTodos(), 0);
+assert.deepEqual(await readTomorrow(), nextDayBefore);
+const pendingTask = (await read()).find((record) => record.id === copyIds[2]);
+assert.equal((await write(pendingTask.id, { ...pendingTask.data, mark: "✓" }, pendingTask.version)).status, 200);
+const originalTasks = await read();
+assert.deepEqual((await Promise.all([copyTodos(), copyTodos()])).sort(), [0, 2]);
+assert.deepEqual(await read(), originalTasks);
+const nextDayAfter = (await readTomorrow()).sort((a, b) => a.data.order - b.data.order);
+assert.equal(nextDayAfter.length, 3);
+assert.deepEqual(nextDayAfter[0], nextDayBefore[0]);
+for (const [index, copy] of nextDayAfter.slice(1).entries()) {
+  assert.notEqual(copy.id, copyIds[index]);
+  assert.deepEqual(copy.data, {
+    ...copyFixtures[index], day: "2032-03-01", mark: "", order: 6 + index, copiedFrom: copyIds[index],
+  });
+  assert.equal((await write(copy.id, { ...copy.data, mark: "✓" }, copy.version)).status, 200);
+}
+assert.equal(await copyTodos(), 0);
+for (const record of [...originalTasks, ...await readTomorrow()]) {
+  assert.equal((await write(record.id, null, record.version)).status, 200);
+}
+
 const weekUrl = new URL("/api/diary?week=2032-01-01", base);
 const weekTasks = ["2031-12-28", "2031-12-29", "2032-01-04", "2032-01-05"];
 const weeklyFixtures = [];
@@ -230,5 +281,5 @@ assert.deepEqual(
   [],
 );
 console.log(
-  "Passed: authentication, isolation, concurrent writes, recurrence, goal limits, and daily and weekly to-dos.",
+  "Passed: authentication, isolation, concurrent writes, recurrence, goal limits, daily and weekly to-dos, and next-day copies.",
 );
