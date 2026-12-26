@@ -12,15 +12,14 @@ export class RecordSaveError extends Error {
   }
 }
 
-export async function saveRecord(
-  item: Pick<Item, "id" | "version">,
-  data: Entry | null,
+async function postDiary<T>(
+  payload: object,
   options?: { keepalive: boolean },
 ) {
   const res = await fetch("/api/diary", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: item.id, version: item.version, data }),
+    body: JSON.stringify(payload),
     keepalive: options?.keepalive,
   });
   if (!res.ok) {
@@ -32,7 +31,19 @@ export async function saveRecord(
       res.status,
     );
   }
-  return await res.json() as { version: number };
+  return await res.json() as T;
+}
+
+export function saveRecord(
+  item: Pick<Item, "id" | "version">,
+  data: Entry | null,
+  options?: { keepalive: boolean },
+) {
+  return postDiary<{ version: number }>({ id: item.id, version: item.version, data }, options);
+}
+
+export function moveUnfinishedTodos(day: string) {
+  return postDiary<{ moved: number }>({ action: "rolloverTodos", day });
 }
 
 export function useEnterToSubmit() {

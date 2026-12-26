@@ -3,7 +3,7 @@ import { Popover } from "@base-ui/react/popover";
 import { Check, Triangle, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { marks, type Item, type Mark } from "../lib/diary";
-import { saveRecord } from "./editor";
+import { moveUnfinishedTodos, saveRecord } from "./editor";
 import { useMemoAutosave } from "./memo-autosave";
 
 const markLabels: Record<Mark, string> = {
@@ -143,8 +143,12 @@ export function DayTasks({
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
+  const [rollover, setRollover] = useState({ day: "", moved: 0 });
   const rank = (item: Item) => item.data.kind === "todo" ? item.data.order ?? Number(item.id.split("-")[1]) : 0;
   const tasks = tasksForDay(items, day, weekly).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const canRollover = ready && !hidden && !listOnly && !weekly &&
+    tasks.every(({ data }) => data.kind === "todo" && data.mark !== "") &&
+    tasks.some(({ data }) => data.kind === "todo" && (data.mark === "△" || data.mark === "×"));
   const drag = useRef<TaskDrag | null>(null);
   const [dragPreview, setDragPreview] = useState<TaskPlacement | null>(null);
   const [pendingPlacement, setPendingPlacement] = useState<TaskPlacement | null>(null);
@@ -175,6 +179,7 @@ export function DayTasks({
     if (locked) return;
     setBusy(true);
     setFailure({ day, message: "" });
+    setRollover({ day, moved: 0 });
     try {
       await action();
       after?.();
@@ -354,7 +359,20 @@ export function DayTasks({
             }}
           />
           <button disabled={locked || !title.trim()}>추가</button>
+          {canRollover && (
+            <button type="button" disabled={locked} onClick={() => void write(async () => {
+              const result = await moveUnfinishedTodos(day);
+              setRollover({ day, moved: result.moved });
+            })}>내일하기</button>
+          )}
         </form>
+      )}
+      {!listOnly && (
+        <div className="muted" role="status">
+          {rollover.day === day && rollover.moved > 0 && (
+            <small>할 일 {rollover.moved}개를 다음 날로 옮겼어요.</small>
+          )}
+        </div>
       )}
       {listOnly && !compact && ready && tasks.length === 0 && <p className="muted" lang="en">(none)</p>}
       {failure.day === day && failure.message && <p role="alert">{failure.message}</p>}

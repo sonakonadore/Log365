@@ -10,6 +10,7 @@ import {
   validMonth,
   weekDays,
   periodFor,
+  shift,
   type Entry,
 } from "../../../lib/diary";
 
@@ -81,6 +82,48 @@ export async function GET(request: Request) {
       ),
   );
 }
+async function rolloverTodos(owner: string, day: unknown) {
+  if (!validDay(day)) return reply({ error: "날짜를 확인해 주세요." }, 400);
+  const nextDay = shift(day, 1);
+  if (!validDay(nextDay)) return reply({ error: "다음 날짜를 확인해 주세요." }, 400);
+
+  const dailyTodos = (date: string) => sql`
+    owner = ${owner} AND period = ${date.slice(0, 7)} AND id LIKE 'todo-%'
+    AND json_extract(content, '$.kind') = 'todo'
+    AND json_extract(content, '$.day') = ${date}
+    AND coalesce(json_extract(content, '$.weekly'), 0) = 0
+  `;
+  const taskOrder = sql`coalesce(json_extract(content, '$.order'), cast(substr(id, 6, 13) AS INTEGER))`;
+  // Check all marks and take the ordering snapshot in the same statement as the move.
+  const moved = await getDb().all<{ id: string }>(sql`
+    WITH source AS MATERIALIZED (
+      SELECT id, json_extract(content, '$.mark') AS mark, ${taskOrder} AS task_order
+      FROM ${records}
+      WHERE ${dailyTodos(day)}
+    ), destination AS MATERIALIZED (
+      SELECT coalesce(max(${taskOrder}), 0) AS last_order
+      FROM ${records}
+      WHERE ${dailyTodos(nextDay)}
+    ), moving AS MATERIALIZED (
+      SELECT id, row_number() OVER (ORDER BY task_order, id) AS position
+      FROM source
+      WHERE mark IN ('△', '×')
+      AND NOT EXISTS (SELECT 1 FROM source WHERE coalesce(mark, '') NOT IN ('✓', '△', '×'))
+    )
+    UPDATE ${records}
+    SET content = json_set(content, '$.day', ${nextDay}, '$.mark', '', '$.order',
+          (SELECT last_order FROM destination) +
+          (SELECT position FROM moving WHERE moving.id = ${records.id})),
+        period = ${nextDay.slice(0, 7)},
+        version = max(${Date.now()}, version + 1)
+    WHERE owner = ${owner} AND id IN (SELECT id FROM moving)
+    RETURNING id
+  `);
+  return moved.length
+    ? reply({ moved: moved.length })
+    : reply({ error: "모든 할 일에 표시했는지, 옮길 항목이 있는지 확인해 주세요." }, 409);
+}
+
 export async function POST(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return reply({ error: "로그인 후 이용해 주세요." }, 401);
@@ -94,11 +137,14 @@ export async function POST(request: Request) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return reply({}, 415);
   const payload = (await request.json().catch(() => null)) as {
+    action?: "rolloverTodos";
+    day?: unknown;
     id: string;
     data: Entry | null;
     version: number;
   } | null;
   if (!payload) return reply({}, 400);
+  if (payload.action === "rolloverTodos") return rolloverTodos(user.userId, payload.day);
   const { id, data, version } = payload;
   if (
     typeof id !== "string" ||
