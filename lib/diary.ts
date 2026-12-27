@@ -86,6 +86,7 @@ export type Entry =
   | { kind: "goal"; period: string; slot: number; title: string; mark: Mark }
   | { kind: "todo"; day: string; title: string; mark: Mark; weekly?: true; order?: number; copiedFrom?: string }
   | { kind: "note"; day: string; text: string }
+  | { kind: "week-note"; day: string; text: string }
   | { kind: "settings"; weights: number[]; theme?: Theme };
 export type Item = { id: string; version: number; data: Entry };
 export const defaults = {
@@ -182,6 +183,12 @@ export function validEntry(id: string, data: Entry): boolean {
         validDay(data.day) &&
         id === "note-" + data.day &&
         shortText(data.text, 6000)
+      );
+    case "week-note":
+      return (
+        validDay(data.day) && asDate(data.day).getDay() === 1 &&
+        id === "week-note-" + data.day &&
+        typeof data.text === "string" && data.text.length <= 6000
       );
     case "settings":
       return (

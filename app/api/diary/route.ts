@@ -43,6 +43,7 @@ export async function GET(request: Request) {
     selection = or(
       eq(records.id, "settings"),
       between(records.id, "note-" + start, "note-" + end),
+      eq(records.id, "week-note-" + start),
       and(
         like(records.id, "todo-%"),
         inArray(records.period, [...new Set(dates.map((date) => date.slice(0, 7)))]),

@@ -899,19 +899,23 @@ export default function Home() {
             <button type="button" aria-pressed={weekly} onClick={() => setTodoMode("week")}>주간</button>
           </div>
         )}
-        {!auth && weekly && (ready ? (
+        {!auth && (
           <WeekPage
             dates={week}
             selectedDay={day}
             items={rows}
+            ready={ready}
+            hidden={!weekly}
             onOpenDay={(date) => {
               jumpTo(date);
               setTodoMode("day");
             }}
             onEdit={(item) => edit(item.id, item.data)}
             onChanged={refresh}
+            onMemoSaved={recordSaved}
           />
-        ) : <p className="muted" role="status">{status}</p>)}
+        )}
+        {!auth && weekly && !ready && <p className="muted" role="status">{status}</p>}
         {auth && view === "todo" && (
           <section className="todo-page" aria-label="날짜별 할 일과 메모">
             <div>

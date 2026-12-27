@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Entry, Item } from "../lib/diary";
 import { RecordSaveError, saveRecord } from "./editor";
 
-type Memo = Extract<Entry, { kind: "note" }>;
+type Memo = Extract<Entry, { kind: "note" | "week-note" }>;
 type MemoSaved = (item: Pick<Item, "id" | "version">, data: Memo | null, version: number) => void;
 type Draft = {
   text: string;
@@ -16,7 +16,7 @@ type Draft = {
   conflict?: boolean;
 };
 
-export function useMemoAutosave(day: string, savedText: string, version: number, onSaved: MemoSaved) {
+export function useMemoAutosave(day: string, savedText: string, version: number, onSaved: MemoSaved, kind: Memo["kind"] = "note") {
   const pending = useRef(new Map<string, Draft>());
   const composing = useRef("");
   const saved = useRef(onSaved);
@@ -40,8 +40,9 @@ export function useMemoAutosave(day: string, savedText: string, version: number,
 
     draft.sending = draft.text;
     render(value => value + 1);
-    const item = { id: "note-" + date, version: draft.version };
-    const data = text ? { kind: "note" as const, day: date, text } : null;
+    const item = { id: kind + "-" + date, version: draft.version };
+    // Keep a cleared overall memo so it doesn't fall back to the old task list.
+    const data = text || kind === "week-note" ? { kind, day: date, text } : null;
     try {
       const result = await saveRecord(item, data, { keepalive: true });
       if (!Number.isSafeInteger(result.version)) throw new Error("저장 결과를 확인하지 못했어요.");
@@ -64,7 +65,7 @@ export function useMemoAutosave(day: string, savedText: string, version: number,
     if (pending.current.has(date) && !draft.timer && !draft.error && composing.current !== date) {
       void save(date);
     }
-  }, []);
+  }, [kind]);
 
   useEffect(() => {
     const flush = () => { for (const date of pending.current.keys()) void save(date); };

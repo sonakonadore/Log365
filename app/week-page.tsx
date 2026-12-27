@@ -2,6 +2,8 @@
 
 import { asDate, type Item } from "../lib/diary";
 import { DayTasks, newTodo, tasksForDay } from "./todo-day";
+import { useMemoAutosave } from "./memo-autosave";
+import { MemoField } from "./memo-field";
 
 const englishDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const weekdays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -18,21 +20,30 @@ export function weekHeading(dates: string[]) {
     : `${first} – ${englishDate.format(asDate(last))}`;
 }
 
-export function WeekPage({ dates, selectedDay, items, onOpenDay, onEdit, onChanged }: {
+export function WeekPage({ dates, selectedDay, items, ready, hidden, onOpenDay, onEdit, onChanged, onMemoSaved }: {
   dates: string[];
   selectedDay: string;
   items: Item[];
+  ready: boolean;
+  hidden: boolean;
   onOpenDay: (day: string) => void;
   onEdit: (item: Item) => void;
   onChanged: () => Promise<void>;
+  onMemoSaved: Parameters<typeof useMemoAutosave>[3];
 }) {
+  const weekStart = dates[0] ?? "";
+  const note = items.find(({ id }) => id === "week-note-" + weekStart);
+  const savedText = note?.data.kind === "week-note"
+    ? note.data.text
+    : tasksForDay(items, weekStart, true)
+        .flatMap(({ data }) => data.kind === "todo" ? [[data.mark, data.title].filter(Boolean).join(" ")] : [])
+        .join("\n");
+  const memo = useMemoAutosave(weekStart, savedText, note?.version ?? 0, onMemoSaved, "week-note");
+  if (hidden || !ready) return null;
+
   const notes = items.flatMap(({ data }) => data.kind === "note" && dates.includes(data.day) ? [data] : [])
     .sort((a, b) => a.day.localeCompare(b.day));
-  const cards = [...dates, dates[0]].map((day, index) => {
-    const label = weekdays[index] ?? "overall";
-    const overall = label === "overall";
-    return { day, label, overall, tasks: tasksForDay(items, day, overall) };
-  });
+  const cards = dates.map((day, index) => ({ day, label: weekdays[index], tasks: tasksForDay(items, day) }));
   const rowCount = Math.max(...cards.map(({ tasks }) => tasks.length));
 
   return (
@@ -40,27 +51,31 @@ export function WeekPage({ dates, selectedDay, items, onOpenDay, onEdit, onChang
       <section aria-labelledby="week-tasks-title">
         <h2 id="week-tasks-title" className="eyebrow" lang="en">TO-DO</h2>
         <ol className="week-tasks">
-          {cards.map(({ day, label, overall, tasks }) => (
+          {cards.map(({ day, label, tasks }) => (
             <li className="week-task-day glass-panel" key={`${label}-${day}`} aria-labelledby={`week-task-${label}`}>
               <div className="week-task-head">
                 <h3 id={`week-task-${label}`}>
-                  {overall ? <span lang="en">{label}</span> : (
-                    <button type="button" className="plain" aria-current={day === selectedDay ? "date" : undefined}
-                      onClick={() => onOpenDay(day)}>
-                      <span lang="en">{label}</span>
-                      <time dateTime={day}>{shortDate(day)}</time>
-                    </button>
-                  )}
+                  <button type="button" className="plain" aria-current={day === selectedDay ? "date" : undefined}
+                    onClick={() => onOpenDay(day)}>
+                    <span lang="en">{label}</span>
+                    <time dateTime={day}>{shortDate(day)}</time>
+                  </button>
                 </h3>
                 <button type="button" className="plain week-task-add" aria-label={`${label} 할 일 추가`}
-                  aria-haspopup="dialog" onClick={() => onEdit(newTodo(day, "", overall))}>
+                  aria-haspopup="dialog" onClick={() => onEdit(newTodo(day))}>
                   <span aria-hidden="true">+</span>
                 </button>
               </div>
-              <DayTasks day={day} items={tasks} ready compact listOnly weekly={overall}
+              <DayTasks day={day} items={tasks} ready compact listOnly
                 rowCount={rowCount} onEdit={onEdit} onChanged={onChanged} />
             </li>
           ))}
+          <li className="week-task-day week-overall glass-panel" aria-labelledby="week-task-overall">
+            <div className="week-task-head">
+              <h3 id="week-task-overall"><label htmlFor="weekly-overall-memo" lang="en">overall</label></h3>
+            </div>
+            <MemoField id="weekly-overall-memo" rows={4} ready={ready} saved={!!note} memo={memo} />
+          </li>
         </ol>
       </section>
       <section className="week-memos" aria-labelledby="week-memos-title">

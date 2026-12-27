@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import { marks, type Item, type Mark } from "../lib/diary";
 import { copyUnfinishedTodos, saveRecord } from "./editor";
 import { useMemoAutosave } from "./memo-autosave";
+import { MemoField } from "./memo-field";
 
 const markLabels: Record<Mark, string> = {
   "": "표시 없음",
@@ -92,8 +93,13 @@ export function newTodo(day: string, title = "", weekly = false): Item {
 }
 
 export function tasksForDay(items: Item[], day: string, weekly = false) {
-  return items.filter(({ data }) =>
-    data.kind === "todo" && data.day === day && Boolean(data.weekly) === weekly);
+  return items
+    .filter(({ data }) => data.kind === "todo" && data.day === day && Boolean(data.weekly) === weekly)
+    .sort((a, b) => taskRank(a) - taskRank(b) || a.id.localeCompare(b.id));
+}
+
+function taskRank(item: Item) {
+  return item.data.kind === "todo" ? item.data.order ?? Number(item.id.split("-")[1]) : 0;
 }
 
 type TaskPlacement = { id: string; day: string; from: number; to: number; height: number };
@@ -144,8 +150,7 @@ export function DayTasks({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
   const [rollover, setRollover] = useState({ day: "", message: "" });
-  const rank = (item: Item) => item.data.kind === "todo" ? item.data.order ?? Number(item.id.split("-")[1]) : 0;
-  const tasks = tasksForDay(items, day, weekly).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+  const tasks = tasksForDay(items, day, weekly);
   const canRollover = ready && !hidden && !listOnly && !weekly &&
     tasks.every(({ data }) => data.kind === "todo" && data.mark !== "") &&
     tasks.some(({ data }) => data.kind === "todo" && (data.mark === "△" || data.mark === "×"));
@@ -199,12 +204,12 @@ export function DayTasks({
     if (reordered === tasks) return;
     const item = reordered[to];
     if (item.data.kind !== "todo") return;
-    const left = to > 0 ? rank(reordered[to - 1]) : undefined;
-    const right = to + 1 < reordered.length ? rank(reordered[to + 1]) : undefined;
+    const left = to > 0 ? taskRank(reordered[to - 1]) : undefined;
+    const right = to + 1 < reordered.length ? taskRank(reordered[to + 1]) : undefined;
     const order = left === undefined ? right! - 1 : right === undefined ? left + 1 : left + (right - left) / 2;
     if ((left !== undefined && order <= left) || (right !== undefined && order >= right)) {
       await write(async () => {
-        const start = Math.min(Date.now(), ...reordered.map(rank)) - reordered.length;
+        const start = Math.min(Date.now(), ...reordered.map(taskRank)) - reordered.length;
         for (const [index, entry] of reordered.entries()) {
           if (entry.data.kind === "todo") await saveRecord(entry, { ...entry.data, order: start + index });
         }
@@ -408,33 +413,7 @@ export function TodoDay({
               memo
             </label>
           </h2>
-          <textarea
-            id="daily-memo"
-            rows={8}
-            maxLength={6000}
-            disabled={!ready}
-            value={memo.text}
-            onChange={(e) => memo.change(e.currentTarget.value)}
-            onCompositionStart={memo.beginComposition}
-            onCompositionEnd={(e) => memo.endComposition(e.currentTarget.value)}
-            onBlur={memo.flush}
-            onKeyDown={(e) => {
-              if (
-                !e.nativeEvent.isComposing &&
-                (e.metaKey || e.ctrlKey) &&
-                e.key === "Enter"
-              ) {
-                e.preventDefault();
-                memo.flush();
-              }
-            }}
-          />
-          <div className="memo-actions">
-            {memo.error ? <small role="alert">{memo.error}</small> : (
-              <small className="muted" role="status">{memo.pending ? "저장 중…" : savedText ? "자동 저장됨" : "자동 저장"}</small>
-            )}
-            {memo.retry && <button type="button" onClick={memo.retry}>다시 시도</button>}
-          </div>
+          <MemoField id="daily-memo" rows={8} ready={ready} saved={!!savedText} memo={memo} />
         </div>
       </div>
     </section>

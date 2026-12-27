@@ -224,15 +224,27 @@ assert.equal((await write(overallId, { ...overall, day: "2031-12-30" }, 0)).stat
 const overallWrite = await write(overallId, overall, 0);
 assert.equal(overallWrite.status, 200);
 weeklyFixtures.push({ id: overallId, version: (await overallWrite.json()).version });
+const overallNoteId = "week-note-" + overall.day;
+const overallNote = { kind: "week-note", day: overall.day, text: "이번 주 메모\n자유롭게 작성" };
+assert.equal((await write("note-" + overall.day, overallNote, 0)).status, 400);
+assert.equal((await write("week-note-2031-12-30", { ...overallNote, day: "2031-12-30" }, 0)).status, 400);
+assert.equal((await write(overallNoteId, overallNote, 0)).status, 200);
 assert.equal((await fetch(weekUrl)).status, 401);
 assert.deepEqual(await (await fetch(weekUrl, { headers: identity(owner + "-other") })).json(), []);
 const weekly = await (await fetch(weekUrl, { headers: identity(owner) })).json();
 assert.deepEqual(weekly.find((r) => r.id === overallId)?.data, overall);
-assert.deepEqual(weekly.filter((r) => r.id !== overallId).map((r) => `${r.data.day}:${r.data.kind}`).sort(), [
+const savedOverall = weekly.find((record) => record.id === overallNoteId);
+assert.deepEqual(savedOverall?.data, overallNote);
+assert.deepEqual(weekly.filter((r) => r.id !== overallId && r.id !== overallNoteId).map((r) => `${r.data.day}:${r.data.kind}`).sort(), [
   "2031-12-29:note", "2031-12-29:todo", "2032-01-04:note", "2032-01-04:todo",
 ]);
 const nextWeek = await (await fetch(new URL("/api/diary?week=2032-01-05", base), { headers: identity(owner) })).json();
-assert.ok(nextWeek.every((r) => r.id !== overallId));
+assert.ok(nextWeek.every((r) => r.id !== overallId && r.id !== overallNoteId));
+assert.equal((await write(overallNoteId, { ...overallNote, text: "" }, savedOverall.version)).status, 200);
+const clearedOverall = (await (await fetch(weekUrl, { headers: identity(owner) })).json())
+  .find((record) => record.id === overallNoteId);
+assert.equal(clearedOverall?.data.text, "");
+weeklyFixtures.push(clearedOverall);
 for (const fixture of weeklyFixtures) {
   assert.equal((await write(fixture.id, null, fixture.version)).status, 200);
 }
