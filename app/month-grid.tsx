@@ -20,6 +20,7 @@ import {
   type Reminder,
 } from "../lib/diary";
 import { eventAccent, type DisplayEvent } from "../lib/google/events";
+import { koreanHolidays } from "../lib/korean-holidays";
 import { saveRecord, useEnterToSubmit } from "./editor";
 import { EventColors } from "./event-colors";
 import { ReminderField } from "./reminder-fields";
@@ -176,6 +177,12 @@ export function MonthGrid({
   const previous = useRef({ day: "", month: "" });
   const selectedIndex = cells.indexOf(day);
   const weeks = useMemo(() => layoutCalendarWeeks(cells, events), [cells, events]);
+  const firstYear = cells[0]?.slice(0, 4);
+  const lastYear = cells.at(-1)?.slice(0, 4);
+  const holidays = useMemo(() => new Map([
+    ...(firstYear ? koreanHolidays(firstYear) : []),
+    ...(lastYear && lastYear !== firstYear ? koreanHolidays(lastYear) : []),
+  ]), [firstYear, lastYear]);
   useEffect(() => {
     const element = grid.current;
     function keepDrag(e: TouchEvent) {
@@ -395,6 +402,7 @@ export function MonthGrid({
           <Fragment key={days[0].date}>
             {days.map(({ date: s, singleDay, count }) => {
               const outside = s.slice(0, 7) !== month;
+              const holiday = holidays.get(s)?.join(" · ");
               return (
                 <div key={s} className="calendar-cell" data-cell-day={s}
                   data-selected={s === day || undefined}
@@ -406,7 +414,7 @@ export function MonthGrid({
                     ref={s === day ? selectedCell : undefined}
                     data-day={s}
                     tabIndex={s === day ? 0 : -1}
-                    aria-label={s + " 일정 " + count + "개"}
+                    aria-label={s + (holiday ? " " + holiday : "") + " 일정 " + count + "개"}
                     aria-current={s === today ? "date" : undefined}
                     aria-pressed={s === day}
                     className={outside ? "outside" : ""}
@@ -450,7 +458,10 @@ export function MonthGrid({
                       }
                     }}
                   >
-                    <span className="num">{Number(s.slice(-2))}</span>
+                    <span className="calendar-date">
+                      <span className="num">{Number(s.slice(-2))}</span>
+                      {holiday && <span className="calendar-holiday" title={holiday}>{holiday}</span>}
+                    </span>
                     <span className="chips">
                       {singleDay.map((r, index) => {
                         const movable = canMoveEvent(r);
