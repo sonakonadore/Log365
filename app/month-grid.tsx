@@ -20,7 +20,7 @@ import {
   type Reminder,
 } from "../lib/diary";
 import { eventAccent, type DisplayEvent } from "../lib/google/events";
-import { koreanHolidays } from "../lib/korean-holidays";
+import { CalendarDateLabel, useCalendarHolidays } from "./calendar-date-label";
 import { saveRecord, useEnterToSubmit } from "./editor";
 import { EventColors } from "./event-colors";
 import { ReminderField } from "./reminder-fields";
@@ -177,12 +177,7 @@ export function MonthGrid({
   const previous = useRef({ day: "", month: "" });
   const selectedIndex = cells.indexOf(day);
   const weeks = useMemo(() => layoutCalendarWeeks(cells, events), [cells, events]);
-  const firstYear = cells[0]?.slice(0, 4);
-  const lastYear = cells.at(-1)?.slice(0, 4);
-  const holidays = useMemo(() => new Map([
-    ...(firstYear ? koreanHolidays(firstYear) : []),
-    ...(lastYear && lastYear !== firstYear ? koreanHolidays(lastYear) : []),
-  ]), [firstYear, lastYear]);
+  const holidays = useCalendarHolidays(cells);
   useEffect(() => {
     const element = grid.current;
     function keepDrag(e: TouchEvent) {
@@ -458,10 +453,7 @@ export function MonthGrid({
                       }
                     }}
                   >
-                    <span className="calendar-date">
-                      <span className="num">{Number(s.slice(-2))}</span>
-                      {holiday && <span className="calendar-holiday" title={holiday}>{holiday}</span>}
-                    </span>
+                    <CalendarDateLabel day={s} holiday={holiday} />
                     <span className="chips">
                       {singleDay.map((r, index) => {
                         const movable = canMoveEvent(r);

@@ -1803,7 +1803,7 @@ button.task-mark:hover:enabled,
   padding-inline: 0.35rem;
 }
 .share-grid { grid-auto-rows: minmax(5.5rem, 1fr); }
-.share-panel .grid button { justify-self: stretch; padding: 4px; }
+.share-grid > button { justify-self: stretch; padding: var(--calendar-cell-padding); }
 .share-panel input[type="checkbox"] { width: auto; margin: 0; }
 .share-page > .notice { grid-column: 1 / -1; }
 .share-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -1828,7 +1828,6 @@ button.task-mark:hover:enabled,
 @media (max-width: 500px) {
   .share-panel input:not([type="checkbox"]) { font-size: 1rem; }
   .group-diary textarea { font-size: 1rem; }
-  .share-panel .grid button { padding: 2px; }
 }
 
 @property --friend-code-merge {

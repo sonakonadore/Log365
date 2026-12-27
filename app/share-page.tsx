@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
+import { CalendarDateLabel, useCalendarHolidays } from "./calendar-date-label";
 import { FriendCodeForm, OwnFriendCode } from "./friend-code-form";
 import { calendarDays, eventLabel, occurrenceInRange, palette, paletteOrder, colorGroup, validDay } from "../lib/diary";
 import { groupDiaryTextLimit, maxShareMembers, type Group, type GroupDiaryEntry, type Person, type Rule, type Scope, type ShareEvent, type ShareState } from "../lib/share/types";
@@ -121,6 +122,7 @@ function InviteFriends({ friends, busy, limit, newGroup = false, submit }: {
 function SharedMonth({ month, entries }: { month: string; entries: ShareEvent[] }) {
   const [picked, setPicked] = useState("");
   const days = calendarDays(month);
+  const holidays = useCalendarHolidays(days);
   const day = days.includes(picked) ? picked : month + "-01";
   const onDay = (date: string) => entries.filter(entry => occurrenceInRange(entry.data, date, date));
   return (
@@ -131,12 +133,13 @@ function SharedMonth({ month, entries }: { month: string; entries: ShareEvent[] 
       <div className="grid share-grid">
         {days.map(date => {
           const titles = onDay(date);
+          const holiday = holidays.get(date)?.join(" · ");
           return (
             <button key={date} data-day={date} aria-pressed={date === day}
-              aria-label={date + " 공유 일정 " + titles.length + "개"}
+              aria-label={date + (holiday ? " " + holiday : "") + " 공유 일정 " + titles.length + "개"}
               className={date.startsWith(month) ? "" : "outside"}
               onClick={() => setPicked(date)}>
-              <span className="num">{Number(date.slice(8))}</span>
+              <CalendarDateLabel day={date} holiday={holiday} />
               <span className="chips">
                 {titles.slice(0, 2).map(entry => <span key={entry.key} className="chip">
                   <i style={{ backgroundColor: palette[entry.data.color] }} />
