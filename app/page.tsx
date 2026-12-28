@@ -758,17 +758,7 @@ export default function Home() {
                 <p className="eyebrow">DAILY LOG</p>
                 <DailyDate date={date} />
               </header>
-              <DailyLogSection title="AGENDA" action={
-                <button
-                  className="plain log-add"
-                  aria-label="선택한 날짜에 일정 추가"
-                  title="일정 추가"
-                  disabled={!ready || !google.readyToCreate}
-                  onClick={add}
-                >
-                  +
-                </button>
-              }>
+              <DailyLogSection title="AGENDA">
                 <div className="agenda">
                   {daily.map((r) => (
                     <button
@@ -789,23 +779,12 @@ export default function Home() {
                   items={rows}
                   ready={ready}
                   listOnly
+                  reorderable={false}
                   onEdit={(item) => edit(item.id, item.data)}
                   onChanged={refresh}
                 />
               </DailyLogSection>
-              <DailyLogSection title="JOURNAL" ruled action={
-                <button
-                  className="plain log-add"
-                  aria-label={note ? "하루 기록 편집" : "하루 기록 추가"}
-                  title={note ? "하루 기록 편집" : "하루 기록 추가"}
-                  disabled={!ready}
-                  onClick={() =>
-                    edit("note-" + day, { kind: "note", day, text: "" })
-                  }
-                >
-                  +
-                </button>
-              }>
+              <DailyLogSection title="JOURNAL" ruled>
                 {note?.kind === "note" && <p className="note">{note.text}</p>}
               </DailyLogSection>
             </aside>

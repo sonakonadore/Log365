@@ -1118,13 +1118,6 @@ kbd {
 aside .sectionhead h3[lang="en"] {
   margin-inline-end: auto;
 }
-.sectionhead .log-add {
-  font-size: 1.05rem;
-  font-weight: 400;
-  line-height: 1;
-  min-width: 28px;
-  min-height: 28px;
-}
 .google-event-color-head {
   display: flex;
   align-items: center;

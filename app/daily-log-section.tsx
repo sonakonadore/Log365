@@ -3,10 +3,9 @@
 import { ChevronDown } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
-export function DailyLogSection({ title, ruled, action, children }: {
+export function DailyLogSection({ title, ruled, children }: {
   title: string;
   ruled?: boolean;
-  action?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -27,7 +26,6 @@ export function DailyLogSection({ title, ruled, action, children }: {
             <ChevronDown size={14} aria-hidden="true" />
           </button>
         </h3>
-        {action}
       </div>
       <div id={id + "-content"} hidden={!open}>{children}</div>
     </section>

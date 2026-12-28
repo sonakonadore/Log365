@@ -144,8 +144,9 @@ export function DayTasks({
   listOnly = false,
   weekly = false,
   compact = false,
+  reorderable = true,
   rowCount = 0,
-}: DayTasksProps & { listOnly?: boolean; weekly?: boolean; compact?: boolean; rowCount?: number }) {
+}: DayTasksProps & { listOnly?: boolean; weekly?: boolean; compact?: boolean; reorderable?: boolean; rowCount?: number }) {
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ day: "", message: "" });
@@ -309,27 +310,29 @@ export function DayTasks({
               <button className="task-title" disabled={locked} onClick={() => onEdit(item)}>
                 {task.title}
               </button>
-              <button type="button" className="task-grip" disabled={locked || tasks.length < 2}
-                aria-label={task.title + " 순서 이동 (위/아래 화살표 또는 드래그)"}
-                onPointerDown={event => beginDrag(event, item.id)}
-                onPointerMove={trackDrag}
-                onPointerUp={event => void finishDrag(event)}
-                onPointerCancel={event => stopDrag(event.pointerId)}
-                onLostPointerCapture={event => stopDrag(event.pointerId)}
-                onKeyDown={event => {
-                  if (event.key === "Escape" && drag.current) {
+              {reorderable && (
+                <button type="button" className="task-grip" disabled={locked || tasks.length < 2}
+                  aria-label={task.title + " 순서 이동 (위/아래 화살표 또는 드래그)"}
+                  onPointerDown={event => beginDrag(event, item.id)}
+                  onPointerMove={trackDrag}
+                  onPointerUp={event => void finishDrag(event)}
+                  onPointerCancel={event => stopDrag(event.pointerId)}
+                  onLostPointerCapture={event => stopDrag(event.pointerId)}
+                  onKeyDown={event => {
+                    if (event.key === "Escape" && drag.current) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      stopDrag();
+                      return;
+                    }
+                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                     event.preventDefault();
                     event.stopPropagation();
-                    stopDrag();
-                    return;
-                  }
-                  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const index = tasks.findIndex(task => task.id === item.id);
-                  void move(item.id, index + (event.key === "ArrowUp" ? -1 : 1));
-                }}
-              ><span aria-hidden="true">⠿</span></button>
+                    const index = tasks.findIndex(task => task.id === item.id);
+                    void move(item.id, index + (event.key === "ArrowUp" ? -1 : 1));
+                  }}
+                ><span aria-hidden="true">⠿</span></button>
+              )}
             </li>
           );
         })}
