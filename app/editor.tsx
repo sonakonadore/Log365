@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { defaults, marks, type Entry, type Item, type Theme } from "../lib/diary";
+import { defaults, marks, shift, validDay, type Entry, type Item, type Theme } from "../lib/diary";
 import { EventColors } from "./event-colors";
 import { SettingsFields } from "./settings-fields";
 import { ReminderField } from "./reminder-fields";
@@ -101,6 +101,9 @@ export function Editor({
   const enterSaves =
     !deleting && (data.kind === "event" || data.kind === "goal" || data.kind === "todo");
   const editingSeries = item.data.kind === "event" && !!item.data.repeat;
+  const passDay = data.kind === "todo" && !data.weekly && item.version > 0
+    ? shift(data.day, 1)
+    : null;
   useEffect(() => {
     dialog.current?.showModal();
     dialog.current
@@ -121,6 +124,22 @@ export function Editor({
     } finally {
       setBusy(false);
     }
+  }
+  function submit(form: HTMLFormElement, nextDay?: string) {
+    if (!enterSaves) {
+      void save(deleting ? null : data);
+      return;
+    }
+    const fields = new FormData(form);
+    const title = String(fields.get("title") ?? "").trim();
+    if (!title) return;
+    if (data.kind === "todo" && nextDay) {
+      void save({ ...data, title, day: nextDay });
+      return;
+    }
+    void save(data.kind === "event"
+      ? { ...data, title, time: String(fields.get("time") ?? "") }
+      : { ...data, title });
   }
   const title =
     data.kind === "event"
@@ -149,16 +168,7 @@ export function Editor({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (enterSaves) {
-            const fields = new FormData(e.currentTarget);
-            const title = String(fields.get("title") ?? "").trim();
-            if (!title) return;
-            void save(
-              data.kind === "event"
-                ? { ...data, title, time: String(fields.get("time") ?? "") }
-                : { ...data, title },
-            );
-          } else void save(deleting ? null : data);
+          submit(e.currentTarget);
         }}
         onKeyDown={(e) => {
           if (enterSaves && !e.metaKey && !e.ctrlKey) {
@@ -350,17 +360,23 @@ export function Editor({
           {error && <p role="alert">{error}</p>}
           <footer>
             {item.version > 0 && data.kind !== "settings" && !deleting && (
-              <button type="button" onClick={() => setDeleting(true)}>
-                삭제…
+              <button type="button" lang={data.kind === "todo" ? "en" : undefined} onClick={() => setDeleting(true)}>
+                {data.kind === "todo" ? "delete" : "삭제…"}
               </button>
             )}
-            <button
-              type="button"
-              lang="en"
-              onClick={deleting ? () => setDeleting(false) : onClose}
-            >
-              cancel
-            </button>
+            {!deleting && validDay(passDay) && (
+              <button type="button" lang="en" title="다음 날로 이동" onClick={(e) => {
+                const form = e.currentTarget.form;
+                if (form?.reportValidity()) submit(form, passDay);
+              }}>
+                pass
+              </button>
+            )}
+            {(data.kind !== "todo" || deleting) && (
+              <button type="button" lang="en" onClick={deleting ? () => setDeleting(false) : onClose}>
+                cancel
+              </button>
+            )}
             <button className="primary" type="submit" lang={deleting ? "ko" : "en"}>
               {deleting ? (busy ? "삭제 중…" : "삭제 확인") : (busy ? "saving…" : "save")}
             </button>
