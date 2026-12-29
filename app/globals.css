@@ -9,6 +9,8 @@
 }
 
 :root {
+  /* Keep the calendar width steady when the Daily Log adds page scrolling. */
+  scrollbar-gutter: stable;
   font-family:
     -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo",
     "Noto Sans KR", sans-serif;
