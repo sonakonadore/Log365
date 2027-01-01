@@ -194,19 +194,24 @@ async function google(url, init) {
   Object.assign(e, patch, { etag: '"' + nextVersion++ + '"' });
   return json(e);
 }
-const req = (owner, op, data) =>
+const req = (
+  owner,
+  op,
+  data,
+  { address = site, origin = address, config = env } = {},
+) =>
   calendarRequest(
     new Request(
-      site + "/api/google-calendar" + (data ? "" : op),
+      address + "/api/google-calendar" + (data ? "" : op),
       data
         ? {
             method: "POST",
-            headers: { "content-type": "application/json", origin: site },
+            headers: { "content-type": "application/json", origin },
             body: JSON.stringify({ op, ...data }),
           }
         : {},
     ),
-    env,
+    config,
     owner,
     google,
   );
@@ -331,6 +336,24 @@ const list =
 assert.equal((await val(req("owner", list))).length, 2);
 assert(pageCount >= 2);
 assert.equal((await req("stranger", list)).status, 409);
+const production = "https://log365.sonakonadore.chatgpt.site";
+const custom = "https://log365.sonakonadore.com";
+const productionEnv = { ...env, GOOGLE_REDIRECT_URI: production + "/api/google-calendar/callback" };
+const customRequest = { address: custom, config: productionEnv };
+// Both production addresses use the link saved before the domain changed.
+assert.deepEqual(await val(req("owner", "?op=state", undefined, customRequest)), state);
+assert.deepEqual(
+  await val(req("owner", list, undefined, customRequest)),
+  await val(req("owner", list, undefined, { address: production, config: productionEnv })),
+);
+assert.equal((await req(null, list, undefined, customRequest)).status, 401);
+assert.equal((await req("stranger", list, undefined, customRequest)).status, 409);
+assert.equal((await req("owner", list, undefined, { address: custom })).status, 403);
+assert.equal((await req("owner", list, undefined, { ...customRequest, address: "https://other.example" })).status, 403);
+assert.equal((await req("owner", "connect", {}, customRequest)).status, 403);
+assert.equal((await req("owner", "/callback", undefined, customRequest)).headers.get("location"), "/?google=failed");
+assert.equal((await req("owner", "disconnect", target, { ...customRequest, origin: production })).status, 403);
+
 assert.equal(
   (
     await req("stranger", "delete", {
@@ -352,7 +375,12 @@ assert.equal(
   (await change("delete", { ...timed, eventId: "unrelated" })).status,
   400,
 );
-let current = await val(change("update", timed, { ...fields, start: "22:15" }));
+let current = await val(req("owner", "update", {
+  ...target,
+  eventId: timed.eventId,
+  etag: timed.etag,
+  draft: { ...fields, start: "22:15" },
+}, customRequest));
 assert.equal(current.eventId, timed.eventId);
 assert.equal(current.start, "22:15");
 assert.equal((await change("delete", timed)).status, 412);

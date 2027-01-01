@@ -21,6 +21,10 @@ import {
 } from "./events.ts";
 
 const root = "https://www.googleapis.com/calendar/v3";
+const log365Origins = {
+  oauth: "https://log365.sonakonadore.chatgpt.site",
+  custom: "https://log365.sonakonadore.com",
+};
 const eventFields =
   "id,etag,summary,colorId,status,start,end,endTimeUnspecified,recurrence,recurringEventId,attendees(responseStatus),attendeesOmitted,organizer(self),guestsCanModify,locked,eventType,extendedProperties/private";
 const headers = {
@@ -154,7 +158,11 @@ async function run(
       503,
       "Google 연동 설정이 준비되면 연결할 수 있어요.",
     );
-  if (url.origin !== new URL(e.GOOGLE_REDIRECT_URI!).origin)
+  const oauthOrigin = new URL(e.GOOGLE_REDIRECT_URI!).origin;
+  const onOAuthOrigin = url.origin === oauthOrigin;
+  const onLog365CustomDomain =
+    oauthOrigin === log365Origins.oauth && url.origin === log365Origins.custom;
+  if (!onOAuthOrigin && (callback || !onLog365CustomDomain))
     throw new CalendarError(403, "등록한 Log365 주소에서 접속해 주세요.");
   if (callback) {
     if (post) throw new CalendarError(405, "잘못된 인증 요청이에요.");
@@ -198,6 +206,8 @@ async function run(
     return json({ show: Boolean(claim.meta.changes) });
   }
   if (post && data.op === "connect") {
+    if (!onOAuthOrigin)
+      throw new CalendarError(403, "Google 계정을 새로 연결하려면 기존 Log365 주소에서 시작해 주세요.");
     const nonce = crypto.randomUUID();
     const response = json({ url: await begin(e, owner, nonce) });
     response.headers.set(
