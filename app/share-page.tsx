@@ -223,6 +223,7 @@ function ScopeForm({ group, entries, busy, save, changePrivacy }: {
 }
 
 type DiaryDraft = { day: string; text: string; version: string | null };
+type DiaryArchive = { month: string; entries: GroupDiaryEntry[]; before: string | null };
 
 function focusDiaryDay(day: string) {
   const heading = document.getElementById("group-diary-" + day);
@@ -244,9 +245,73 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  const [archive, setArchive] = useState<DiaryArchive>();
+  const [archiveError, setArchiveError] = useState("");
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const activeRead = useRef<AbortController | null>(null);
+  const archiveRead = useRef<AbortController | null>(null);
+  const loadButton = useRef<HTMLButtonElement>(null);
+  const dateFinder = useRef<HTMLDetailsElement>(null);
   const jump = useRef<string | null>(jumpOnOpen ? day : null);
   const entries = diary?.month === month ? diary.entries : undefined;
+  const older = archive?.month === month ? archive : undefined;
+  const before = older ? older.before : month + "-01";
+
+  const cancelArchiveRead = useCallback(() => {
+    archiveRead.current?.abort();
+    archiveRead.current = null;
+  }, []);
+
+  useEffect(() => {
+    setArchive(undefined);
+    setArchiveError("");
+    setLoadingOlder(false);
+    return cancelArchiveRead;
+  }, [month, cancelArchiveRead]);
+
+  const loadOlder = useCallback(async () => {
+    if (!entries || !before || busy || archiveRead.current) return;
+    const controller = new AbortController();
+    archiveRead.current = controller;
+    setArchiveError("");
+    setLoadingOlder(true);
+    const params = new URLSearchParams({ op: "diary", id: groupId, before });
+    try {
+      const page = await shareApi<GroupDiaryEntry[]>("?" + params, undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setArchive(previous => ({
+        month,
+        entries: [...(previous?.month === month ? previous.entries : []), ...page],
+        before: page.at(-1)?.day ?? null,
+      }));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ShareApiError && [401, 404].includes(err.status)) {
+        activeRead.current?.abort();
+        setDiary(undefined);
+        setArchive(undefined);
+        setError(err.message);
+      } else {
+        setArchiveError("이전 기록을 불러오지 못했어요.");
+      }
+    } finally {
+      if (archiveRead.current === controller) {
+        archiveRead.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }, [entries, before, busy, groupId, month]);
+
+  useEffect(() => {
+    if (!loadButton.current || loadingOlder || busy || archiveError ||
+        typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !dateFinder.current?.open) void loadOlder();
+    }, { rootMargin: "0px 0px 160px" });
+    observer.observe(loadButton.current);
+    return () => observer.disconnect();
+  }, [archiveError, busy, loadingOlder, loadOlder]);
+
   useEffect(() => {
     if (busy) return;
     const controller = new AbortController();
@@ -256,11 +321,16 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
       .then(next => { if (!controller.signal.aborted) setDiary({ month, entries: next }); })
       .catch(err => {
         if (controller.signal.aborted) return;
-        if (err instanceof ShareApiError && [401, 404].includes(err.status)) setDiary(undefined);
+        if (err instanceof ShareApiError && [401, 404].includes(err.status)) {
+          cancelArchiveRead();
+          setLoadingOlder(false);
+          setDiary(undefined);
+          setArchive(undefined);
+        }
         setError(err instanceof Error ? err.message : "글을 불러오지 못했어요.");
       });
     return () => controller.abort();
-  }, [busy, groupId, month, update, reload]);
+  }, [busy, cancelArchiveRead, groupId, month, update, reload]);
   useEffect(() => {
     if (entries && jump.current === day && focusDiaryDay(day)) jump.current = null;
   }, [day, entries]);
@@ -274,6 +344,8 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
   async function write(post: DiaryDraft, deleting = false) {
     if (busy) return;
     activeRead.current?.abort();
+    cancelArchiveRead();
+    setLoadingOlder(false);
     setError("");
     setBusy(true);
     try {
@@ -281,11 +353,15 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
       const saved = deleting
         ? await shareApi<{ ok: true }>("", { op: "diary-delete", ...payload })
         : await shareApi<GroupDiaryEntry>("", { op: "diary-save", ...payload, text: post.text });
-      setDiary(previous => {
-        if (previous?.month !== post.day.slice(0, 7)) return previous;
-        const remaining = previous.entries.filter(entry => entry.day !== post.day || !entry.mine);
-        return { ...previous, entries: "text" in saved ? [...remaining, saved] : remaining };
-      });
+      const replace = (items: GroupDiaryEntry[]) => {
+        const remaining = items.filter(entry => entry.day !== post.day || !entry.mine);
+        return "text" in saved ? [...remaining, saved] : remaining;
+      };
+      if (post.day.startsWith(month)) {
+        setDiary(previous => previous?.month === month ? { ...previous, entries: replace(previous.entries) } : previous);
+      } else {
+        setArchive(previous => previous?.month === month ? { ...previous, entries: replace(previous.entries) } : previous);
+      }
       setDraft(current => current?.day === post.day ? undefined : current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "글을 저장하지 못했어요.");
@@ -296,7 +372,7 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
 
   const byDay = new Map<string, GroupDiaryEntry[]>([[day, []]]);
   if (draft?.day.startsWith(month)) byDay.set(draft.day, []);
-  for (const entry of entries ?? []) {
+  for (const entry of [...(entries ?? []), ...(older?.entries ?? [])]) {
     const dateEntries = byDay.get(entry.day);
     if (dateEntries) dateEntries.push(entry);
     else byDay.set(entry.day, [entry]);
@@ -306,7 +382,7 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
     <section className="group-diary" aria-label="그룹 다이어리">
       {error && <p className="muted" role="alert">{error} <button type="button" onClick={() => { setError(""); setReload(value => value + 1); }}>다시 불러오기</button></p>}
       {!entries && !error && <p className="muted" role="status">글을 불러오는 중…</p>}
-      {entries && [...byDay.keys()].sort().map(date => {
+      {entries && [...byDay.keys()].sort().reverse().map(date => {
         const posts = byDay.get(date)!;
         const mine = posts.find(entry => entry.mine);
         const editing = draft?.day === date ? draft : undefined;
@@ -345,12 +421,13 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
           </section>
         );
       })}
-      <details className="group-diary-find">
+      <details className="group-diary-find" ref={dateFinder}>
         <summary>날짜 찾기</summary>
         <form onSubmit={event => {
           event.preventDefault();
           const next = new FormData(event.currentTarget).get("date");
           if (!validDay(next)) return;
+          if (dateFinder.current) dateFinder.current.open = false;
           if (next === day && focusDiaryDay(next)) return;
           jump.current = next;
           selectDay(next);
@@ -359,6 +436,13 @@ function GroupDiary({ groupId, day, update, selectDay, jumpOnOpen }: {
           <button type="submit" disabled={busy}>이동</button>
         </form>
       </details>
+      {entries && before && <div className="group-diary-more">
+        {archiveError && <p className="muted" role="alert">{archiveError}</p>}
+        <button className="plain" type="button" ref={loadButton} disabled={busy || loadingOlder}
+          onClick={() => void loadOlder()}>
+          {loadingOlder ? "불러오는 중…" : archiveError ? "다시 불러오기" : "이전 기록 더 보기"}
+        </button>
+      </div>}
     </section>
   );
 }

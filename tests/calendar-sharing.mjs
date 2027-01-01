@@ -241,6 +241,7 @@ console.log("PASS group diary push audience, encrypted requests, concurrent clai
 
 const diary = (groupId, day = work.day) => "?" + new URLSearchParams({ op: "diary", id: groupId, day });
 const diaryMonth = (groupId, month = "2026-12") => "?" + new URLSearchParams({ op: "diary", id: groupId, month });
+const diaryBefore = (groupId, before) => "?" + new URLSearchParams({ op: "diary", id: groupId, before });
 const post = { op: "diary-save", id, day: work.day, text: "함께 쓴 기록", entryVersion: null };
 assert.deepEqual(await value(request("a", diary(id))), []);
 assert.equal((await request(null, diary(id))).status, 401);
@@ -268,6 +269,22 @@ const updatedEntry = await act("a", { ...post, entryVersion: firstEntry.version,
 assert.equal((await request("a", "", { ...post, entryVersion: firstEntry.version })).status, 409);
 await act("a", { ...post, op: "diary-delete", entryVersion: updatedEntry.version });
 assert.deepEqual(await value(request("b", diary(id))), [secondEntry]);
+
+// Archive pages cross month and year boundaries, skip empty periods and never split a date.
+const archiveDays = Array.from({ length: 13 }, (_, index) => `2026-10-${String(30 - index).padStart(2, "0")}`);
+for (const day of archiveDays) await act("a", { ...post, day });
+await act("b", { ...post, day: "2026-10-21" });
+const newestArchive = await value(request("c", diaryBefore(id, "2027-01-01")));
+assert.deepEqual(newestArchive.map(entry => entry.day),
+  [work.day, "2026-12-01", ...archiveDays.slice(0, 10), "2026-10-21"]);
+const olderArchive = await value(request("c", diaryBefore(id, newestArchive.at(-1).day)));
+assert.deepEqual(olderArchive.map(entry => entry.day), archiveDays.slice(10));
+assert.deepEqual(await value(request("c", diaryBefore(id, olderArchive.at(-1).day))), []);
+assert.deepEqual(await value(request("a", diaryBefore(batch, "2027-01-01"))), []);
+assert.equal((await request(null, diaryBefore(id, "2027-01-01"))).status, 401);
+assert.equal((await request("d", diaryBefore(id, "2027-01-01"))).status, 404);
+assert.equal((await request("c", diaryBefore(id, "2026-02-30"))).status, 400);
+assert.equal((await request("c", diaryBefore(id, "2027-01-01") + "&month=2026-12")).status, 400);
 
 await apply("b", id, "leave");
 assert.equal((await request("b", events(id))).status, 404);

@@ -1769,6 +1769,8 @@ button.task-mark:hover:enabled,
 .group-diary-entry h4 { font-size: 0.8125rem; margin: 0 0 0.18rem; }
 .group-diary-entry p { margin: 0; font-size: 0.9rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .group-diary-actions { justify-self: end; }
+.group-diary-more { justify-self: center; text-align: center; }
+.group-diary-more button { font-size: 0.8rem; }
 .group-diary-find { justify-self: start; max-width: 100%; }
 .group-diary-find summary { color: var(--muted); font-size: 0.75rem; font-weight: 400; }
 .share-panel .group-diary-find form {

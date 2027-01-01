@@ -220,17 +220,33 @@ export async function shareRequest(
     if (!post && op === "diary") {
       const id = url.searchParams.get("id") ?? "", day = url.searchParams.get("day");
       const month = url.searchParams.get("month");
+      const before = url.searchParams.get("before");
+      const archive = day === null && month === null && validDay(before);
       const range = day === null && validMonth(month) ? [month + "-01", month + "-31"]
         : month === null && validDay(day) ? [day, day] : null;
-      if (!range) throw invalid();
+      if (before === null ? !range : !archive) throw invalid();
       const row = await getGroup(id);
       if (!row || !readCalendar(row).members.includes(owner)) throw unavailable();
-      const entries = await db.prepare(`SELECT e.day, p.name AS author, e.author = ? AS mine,
+      const selectEntries = `SELECT e.day, p.name AS author, e.author = ? AS mine,
           e.content AS text, e.version FROM group_diary_entries e
-        JOIN share_profiles p ON p.owner = e.author
-        WHERE e.group_id = ? AND e.day BETWEEN ? AND ? AND ${diaryMember}
-        ORDER BY e.day, p.name COLLATE NOCASE, e.author`)
-        .bind(owner, id, ...range, id, owner).all<Omit<GroupDiaryEntry, "mine"> & { mine: number }>();
+        JOIN share_profiles p ON p.owner = e.author`;
+      // Page by date so every author's entry for a day is returned together.
+      const query = archive
+        ? db.prepare(`WITH older_days AS (
+            SELECT DISTINCT candidate.day FROM group_diary_entries candidate
+            JOIN share_profiles p ON p.owner = candidate.author
+            WHERE candidate.group_id = ? AND candidate.day < ?
+            ORDER BY candidate.day DESC LIMIT 12
+          )
+          ${selectEntries}
+          WHERE e.group_id = ? AND e.day IN (SELECT day FROM older_days) AND ${diaryMember}
+          ORDER BY e.day DESC, p.name COLLATE NOCASE, e.author`)
+          .bind(id, before, owner, id, id, owner)
+        : db.prepare(`${selectEntries}
+          WHERE e.group_id = ? AND e.day BETWEEN ? AND ? AND ${diaryMember}
+          ORDER BY e.day, p.name COLLATE NOCASE, e.author`)
+          .bind(owner, id, range![0], range![1], id, owner);
+      const entries = await query.all<Omit<GroupDiaryEntry, "mine"> & { mine: number }>();
       return reply(entries.results.map(entry => ({ ...entry, mine: Boolean(entry.mine) })));
     }
     if (!post && (op === "mine" || op === "events")) {
